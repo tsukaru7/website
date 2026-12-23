@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>La vallée</title>
-<meta name="description" content="Un monde lumineux qui se contrôle avec les mains.">
+<meta name="description" content="Un jeu de pouvoirs en 3D qui se joue avec les mains.">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
@@ -13,7 +13,7 @@
 <canvas id="world"></canvas>
 <main id="intro">
   <h1>La vallée</h1>
-  <p>Un monde endormi. Lève la main pour le réveiller.</p>
+  <p>Des ombres traversent la vallée. Tes mains lancent le feu, la glace et la foudre.</p>
   <div class="actions">
     <button id="start-camera">Entrer avec mes mains</button>
     <button id="start-mouse" class="quiet">Essayer à la souris</button>
@@ -21,6 +21,13 @@
   <p id="status" role="status"></p>
   <p class="small">La caméra sert seulement à repérer tes mains. Ton image n'est ni affichée, ni enregistrée, ni envoyée.</p>
 </main>
+<div id="hud" hidden>
+  <div id="stats"><div id="score">0</div><div id="combo"></div><div id="best"></div></div>
+  <div id="right"><button id="mute" class="quiet">Couper le son</button><div id="energy"><i></i></div><div id="energy-label">Météores</div></div>
+  <div id="banner" role="status"></div>
+  <div id="wheel" aria-hidden="true"></div>
+  <div id="bar" role="group" aria-label="Pouvoirs"></div>
+</div>
 <div id="hint" role="status"></div>
 <script type="module" src="js/main.js"></script>
 </body>

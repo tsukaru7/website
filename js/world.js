@@ -8,7 +8,8 @@ const WATER = -.75, FLOWERS = 2600, GRASS = 14000, FLIES = 2600;
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
 const random = (() => { let s = 7; return () => { s = (s * 16807) % 2147483647; return s / 2147483647; }; })();
 
-function height(x, z) {
+export const WATER_LEVEL = WATER;
+export function height(x, z) {
   const hills = Math.sin(x * .16 + 1) * .7 + Math.sin(z * .19 + x * .07) * .7 + Math.sin(x * .43 + z * .31) * .22;
   const lake = Math.exp(-(((x - 5) / 13) ** 2 + ((z + 17) / 9) ** 2)) * 3.4;
   const far = smooth(24, 70, Math.hypot(x, z + 4));
@@ -22,6 +23,7 @@ export class World {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(55, 1, .1, 400);
+    this.shake = 0; this.attractors = []; this.beforeRender = () => {};
     this.time = 0; this.sky = 0; this.skyTarget = 0;
     this.pointers = [0, 1].map(() => ({ power: 0, ground: new THREE.Vector3(0, 0, -8), air: new THREE.Vector3(0, 3, -8), gesture: 'open', px: 0 }));
     // Uniformes partagés par tous les matériaux.
@@ -30,9 +32,11 @@ export class World {
       uHands: { value: [new THREE.Vector4(), new THREE.Vector4()] },
       uWave: { value: new THREE.Vector4(0, 0, 0, 99) }, // x, y, z, âge
       uPixel: { value: 1 },
+      uWaveColor: { value: new THREE.Color(.4, 1.3, 1.1) },
+      uIce: { value: new THREE.Vector3(0, 0, 0) }, // x, z, rayon gelé
     };
     this.common = `
-      uniform float uTime, uSky, uPixel; uniform vec4 uHands[2]; uniform vec4 uWave;
+      uniform float uTime, uSky, uPixel; uniform vec4 uHands[2]; uniform vec4 uWave; uniform vec3 uWaveColor, uIce;
       vec3 tri(vec3 night, vec3 dawn, vec3 day){ vec3 c = uSky < .5 ? mix(night,dawn,uSky*2.) : mix(dawn,day,uSky*2.-1.); return pow(c, vec3(1.45)); }
       vec3 horizon(){ return tri(vec3(.035,.09,.19), vec3(.95,.4,.34), vec3(.55,.78,.86)); }
       float wave(vec2 p){ float r = distance(p,uWave.xz) - uWave.w*17.; return exp(-r*r*.45)*exp(-uWave.w*1.1); }
@@ -89,7 +93,7 @@ export class World {
         float light=.35+.65*max(dot(n,normalize(vec3(-.4,.7,-.35))),0.);
         vec3 c=mix(tri(vec3(.02,.075,.105),vec3(.2,.13,.22),vec3(.14,.32,.16)),tri(vec3(.07,.12,.24),vec3(.5,.25,.34),vec3(.42,.5,.5)),smoothstep(2.,12.,vP.y))*light*1.4;
         float shore=smoothstep(.35,.0,abs(vP.y+.72)); c+=shore*vec3(.02,.2,.2)*(1.-uSky);
-        c+=glow(vP.xz)*vec3(.02,.24,.2); c+=wave(vP.xz)*vec3(.4,1.3,1.1);
+        c+=glow(vP.xz)*vec3(.02,.24,.2); c+=wave(vP.xz)*uWaveColor;
         gl_FragColor=vec4(fog(c,vP),1.); }`)));
   }
 
@@ -102,7 +106,10 @@ export class World {
         vec3 c=mix(horizon(),tri(vec3(.01,.03,.09),vec3(.2,.15,.38),vec3(.12,.36,.6)),smoothstep(0.,.6,ref.y));
         vec3 m=normalize(vec3(-.42,.36,-1.)); c+=(1.-uSky)*pow(max(dot(ref,m),0.),90.)*vec3(.7,.9,1.)*1.5;
         vec3 s=normalize(vec3(.3,-.12+uSky*.62,-1.)); c+=smoothstep(.1,.5,uSky)*pow(max(dot(ref,s),0.),70.)*vec3(1.4,.8,.35);
-        c+=glow(p)*vec3(.03,.35,.32)+wave(p)*vec3(.3,1.,.9);
+        c+=glow(p)*vec3(.03,.35,.32)+wave(p)*uWaveColor;
+        float ice=1.-smoothstep(uIce.z-.8,uIce.z,distance(p,uIce.xy)+sin(p.x*3.)*.25+sin(p.y*4.)*.25);
+        float crack=smoothstep(.93,1.,sin(p.x*2.3+sin(p.y*1.9)*2.))+smoothstep(.95,1.,sin(p.y*2.9+sin(p.x*2.4)*2.));
+        c=mix(c,tri(vec3(.3,.55,.72),vec3(.8,.62,.75),vec3(.8,.93,.98))+crack*.25,ice*.85);
         gl_FragColor=vec4(fog(c,vP),1.); }`)));
     water.renderOrder = 0;
   }
@@ -139,7 +146,7 @@ export class World {
         vec2 w=aSpot.xz-uWave.xz; p.xz+=w/(length(w)+.1)*k*wave(aSpot.xz)*.9;
         vP=p+aSpot.xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
       `varying float vH; varying vec3 vP; void main(){ vec3 c=mix(tri(vec3(.012,.05,.07),vec3(.12,.08,.15),vec3(.07,.2,.09)),tri(vec3(.04,.22,.24),vec3(.55,.28,.3),vec3(.36,.58,.24)),vH);
-        c+=vH*(glow(vP.xz)*vec3(.05,.5,.36)+wave(vP.xz)*vec3(.4,1.2,1.)); gl_FragColor=vec4(fog(c,vP),1.); }`, { side: THREE.DoubleSide })));
+        c+=vH*(glow(vP.xz)*vec3(.05,.5,.36)+wave(vP.xz)*uWaveColor); gl_FragColor=vec4(fog(c,vP),1.); }`, { side: THREE.DoubleSide })));
   }
 
   buildFlowers() {
@@ -228,7 +235,11 @@ export class World {
     return out.multiplyScalar(distance).add(this.camera.position);
   }
 
-  explode(at) { this.u.uWave.value.set(at.x, 0, at.z, 0); this.blast = at.clone(); }
+  // Onde colorée au sol : elle fait fleurir la vallée et souffle les lucioles.
+  explode(at, color = [.4, 1.3, 1.1], shake = .25) {
+    this.u.uWave.value.set(at.x, 0, at.z, 0); this.u.uWaveColor.value.setRGB(...color);
+    this.blast = at.clone(); this.shake = Math.max(this.shake, shake);
+  }
 
   update(dt, hands) {
     this.adapt(dt); dt = Math.min(dt, .05); this.time += dt;
@@ -247,7 +258,6 @@ export class World {
         look += (hand.x - .5) * p.power;
         // Pincer et glisser de gauche à droite fait tourner la nuit vers le jour.
         if (hand.gesture === 'pinch') { if (p.gesture === 'pinch') this.skyTarget = Math.min(1, Math.max(0, this.skyTarget + (hand.x - p.px) * 1.6)); p.px = hand.x; }
-        if (p.gesture === 'fist' && hand.gesture === 'open') this.explode(p.air);
       }
       p.gesture = hand.seen ? hand.gesture : 'open';
       this.u.uHands.value[i].set(p.ground.x, p.ground.y, p.ground.z, p.power);
@@ -264,7 +274,10 @@ export class World {
     c.position.set(Math.sin(this.time * .1) * .4 + this.turn * 1.5, 3.4 + Math.sin(this.time * .17) * .12, 9);
     c.lookAt(this.turn * 5, 2.5, -12);
 
-    this.updateFlowers(dt); this.updateFlies(dt); this.updateArc(hands);
+    this.shake *= Math.exp(-dt * 4);
+    c.position.x += Math.sin(this.time * 71) * this.shake * .3; c.position.y += Math.sin(this.time * 83) * this.shake * .3;
+    c.updateMatrixWorld();
+    this.updateFlowers(dt); this.updateFlies(dt); this.updateArc(hands); this.beforeRender(dt);
     this.composer.render();
   }
 
@@ -291,6 +304,10 @@ export class World {
           const f = Math.min(34, 170 / d) * p.power / d; home = .1;
           ax += dx * f - dy * f * .25; ay += dy * f + dx * f * .25; az += dz * f;
         } else if (d < 3.2) { const f = (3.2 - d) * 9 * p.power / d; ax -= dx * f; ay -= dy * f; az -= dz * f; }
+      }
+      for (const q of this.attractors) {
+        const dx = q.x - P[k], dy = q.y - P[k + 1], dz = q.z - P[k + 2], d = Math.hypot(dx, dy, dz) + .4;
+        if (d < 11) { const f = 30 / d; ax += dx * f - dz * f * .5; ay += dy * f; az += dz * f + dx * f * .5; }
       }
       ax += (H[k] + Math.sin(t * .5 + s) * .8 - P[k]) * home; ay += (H[k + 1] + Math.sin(t * .7 + s * 1.3) * .5 - P[k + 1]) * home; az += (H[k + 2] + Math.cos(t * .4 + s) * .8 - P[k + 2]) * home;
       if (blast) {

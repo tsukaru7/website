@@ -64,7 +64,7 @@ function assign(found, aspect, now) {
   hands.forEach((hand, h) => { if (!usedH.has(h) && now - hand.lastSeen > 250) { hand.seen = false; hand.gesture = 'open'; } });
 }
 
-// Souris ou doigt : bouger = main ouverte, clic maintenu = poing, clic droit = pincer.
+// Souris ou doigt : bouger = main ouverte, clic maintenu = poing, clic droit = pincer, E = inventaire.
 export function startMouse(canvas) {
   const hand = hands[0];
   const move = e => {
@@ -74,6 +74,8 @@ export function startMouse(canvas) {
   canvas.addEventListener('pointermove', move);
   canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); move(e); hand.gesture = e.button === 2 ? 'pinch' : 'fist'; });
   for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => { hand.gesture = 'open'; });
+  addEventListener('keydown', e => { if (e.key.toLowerCase() === 'e' && !e.repeat) hand.gesture = 'victory'; });
+  addEventListener('keyup', e => { if (e.key.toLowerCase() === 'e' && hand.gesture === 'victory') hand.gesture = 'open'; });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   return () => {};
 }

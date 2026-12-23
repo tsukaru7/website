@@ -1,5 +1,10 @@
 import { World } from './world.js';
 import { hands, startCamera, startMouse } from './input.js';
+import { Effects } from './fx.js';
+import { Shadows } from './shadows.js';
+import { Powers } from './powers.js';
+import { Hud } from './hud.js';
+import { Sound } from './sound.js';
 
 const $ = id => document.getElementById(id);
 const status = text => { $('status').textContent = text; };
@@ -8,39 +13,56 @@ let world, poll = () => {}, mode = null, last = performance.now();
 try { world = new World($('world')); }
 catch (error) { console.error(error); status('Ton navigateur ne peut pas afficher la 3D. Essaie avec Chrome ou Edge à jour.'); $('start-camera').disabled = $('start-mouse').disabled = true; }
 
-const LESSONS = {
-  camera: [['open', 'Passe ta main ouverte au-dessus du sol'], ['fist', 'Ferme le poing pour attirer les lucioles'], ['release', 'Rouvre la main d\'un coup'], ['pinch', 'Pince et glisse vers la droite pour lever le jour']],
-  mouse: [['open', 'Promène la souris au-dessus du sol'], ['fist', 'Maintiens le clic pour attirer les lucioles'], ['release', 'Relâche'], ['pinch', 'Maintiens le clic droit et glisse vers la droite pour lever le jour']],
-};
-let lesson = 0, held = 0, wasFist = false;
+let fx, shadows, powers, hud; const sound = new Sound();
+if (world) {
+  fx = new Effects(world); shadows = new Shadows(world, fx, sound); powers = new Powers(world, fx, shadows, sound); hud = new Hud(powers, shadows);
+  world.beforeRender = dt => { if (mode) { powers.update(dt, hands); shadows.update(dt); } fx.update(dt); };
+}
 
-// Les consignes avancent quand le geste est réussi.
+// Chaque leçon s'arrête quand le geste est réussi ; les vagues commencent ensuite.
+const LESSONS = [
+  { camera: 'Ferme le poing pour charger ton pouvoir', mouse: 'Maintiens le clic pour charger ton pouvoir', done: () => powers.charge.some(c => c > .6) },
+  { camera: 'Vise l\'ombre et ouvre la main d\'un coup', mouse: 'Vise l\'ombre et relâche', done: () => powers.casts > 0 },
+  { camera: 'Fais ✌️ pour ouvrir l\'inventaire, bouge la main vers un pouvoir, puis ouvre la main', mouse: 'Maintiens E, bouge la souris vers un pouvoir, puis relâche', done: () => powers.opened },
+  { camera: 'Plus rapide, les signes : ☝️ feu, 3 doigts glace, 🤘 foudre, auriculaire tornade', mouse: 'Plus rapide : les touches 1 à 5 changent de pouvoir', done: () => powers.signed },
+];
+let lesson = 0, shown = 0, ultimateHint = 0;
+
 function teach(dt) {
-  const step = LESSONS[mode]?.[lesson], hint = $('hint');
-  if (!step) { hint.classList.remove('on'); return; }
-  const active = hands.filter(h => h.seen), fist = active.some(h => h.gesture === 'fist');
-  const text = active.length || mode === 'mouse' ? step[1] : 'Montre ta main à la caméra, avec un peu de lumière';
-  if (hint.textContent !== text) hint.textContent = text;
-  hint.classList.add('on');
-  const done = step[0] === 'release' ? active.length > 0 && !fist : active.some(h => h.gesture === step[0]);
-  held = done ? held + dt : 0;
-  if (held > { open: 4, fist: 1.2, release: 1.5, pinch: 2 }[step[0]]) { lesson++; held = 0; }
+  const hint = $('hint'), seen = hands.some(h => h.seen); let text = '';
+  if (mode && lesson < LESSONS.length) {
+    const step = LESSONS[lesson];
+    if (lesson < 2 && !shadows.living.length) shadows.spawn(false, true);
+    if (mode === 'camera' && !seen) text = 'Montre ta main à la caméra, avec un peu de lumière';
+    else { text = step[mode]; shown += dt; }
+    if (step.done() || shown > 25) { lesson++; shown = 0; powers.signed = false; if (lesson === LESSONS.length) shadows.begin(); }
+  } else if (mode && shadows.energy >= 1 && !powers.ultimates && ultimateHint < 12) {
+    ultimateHint += dt; text = mode === 'camera' ? 'Jauge pleine : charge les deux poings, puis ouvre les mains' : 'Jauge pleine : appuie sur Espace';
+  }
+  if (text && hint.textContent !== text) hint.textContent = text;
+  hint.classList.toggle('on', !!text && !powers.wheel);
 }
 
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min((now - last) / 1000, .25); last = now;
-  poll(now); world.update(dt, hands); teach(dt);
+  poll(now); world.update(dt, hands); if (mode) { teach(dt); hud.update(); }
 }
 if (world) requestAnimationFrame(frame);
 
-$('start-mouse').onclick = () => { mode = 'mouse'; poll = startMouse($('world')); $('intro').classList.add('gone'); };
+function enter(chosen) { mode = chosen; $('intro').classList.add('gone'); $('hud').hidden = false; document.activeElement?.blur(); }
+addEventListener('keydown', e => {
+  if (!mode || e.repeat) return;
+  if (e.key >= '1' && e.key <= '5') { powers.select(e.key - 1); powers.signed = true; }
+  if (e.code === 'Space' && e.target.tagName !== 'BUTTON' && shadows.energy >= 1) { e.preventDefault(); powers.meteors(); }
+});
+$('mute').onclick = () => { $('mute').textContent = sound.toggle() ? 'Remettre le son' : 'Couper le son'; $('mute').blur(); };
+
+$('start-mouse').onclick = () => { sound.start(); poll = startMouse($('world')); enter('mouse'); };
 $('start-camera').onclick = async () => {
-  $('start-camera').disabled = $('start-mouse').disabled = true;
-  try {
-    poll = await startCamera(status);
-    mode = 'camera'; $('intro').classList.add('gone');
-  } catch (error) {
+  sound.start(); $('start-camera').disabled = $('start-mouse').disabled = true;
+  try { poll = await startCamera(status); enter('camera'); }
+  catch (error) {
     console.error(error);
     status(({
       NotAllowedError: 'La caméra est bloquée. Autorise-la dans la barre d\'adresse, puis réessaie.',
@@ -50,4 +72,4 @@ $('start-camera').onclick = async () => {
     $('start-camera').disabled = $('start-mouse').disabled = false;
   }
 };
-window.valley = { world, hands }; // pratique pour déboguer dans la console
+window.valley = { world, hands, powers, shadows, fx }; // pratique pour déboguer dans la console

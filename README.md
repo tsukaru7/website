@@ -3,15 +3,19 @@ The best website in the world
 
 ## La vallée
 
-Un monde lumineux en 3D qui se contrôle avec les mains, devant une webcam.
+Un jeu de pouvoirs en 3D qui se joue avec les mains, devant une webcam. Des ombres traversent la vallée par vagues, un colosse arrive toutes les quatre vagues.
 
-| Geste | Effet | À la souris |
+| Geste | Effet | Au clavier et à la souris |
 | --- | --- | --- |
-| Main ouverte | Les fleurs poussent, les lucioles s'écartent | Bouger |
-| Poing | Les lucioles sont aspirées | Maintenir le clic |
-| Rouvrir la main | Explosion et onde de lumière | Relâcher |
-| Pincer et glisser | La nuit devient le jour | Clic droit et glisser |
-| Deux mains proches | Arc électrique | (caméra seulement) |
+| Poing, puis main ouverte | Charger, puis lancer le pouvoir | Maintenir le clic, relâcher |
+| Index et majeur levés | Ouvrir l'inventaire, bouger pour choisir | Maintenir E |
+| Index levé | Feu | 1 |
+| Trois doigts levés | Glace | 2 |
+| Index et auriculaire levés | Foudre | 3 |
+| Auriculaire levé | Tornade | 4 |
+| Par l'inventaire | Trou noir | 5 |
+| Deux poings, puis mains ouvertes | Météores, jauge pleine | Espace |
+| Pincer et glisser | Changer l'heure du jour | Clic droit et glisser |
 
 L'image de la caméra est analysée dans le navigateur. Elle n'est ni affichée, ni enregistrée, ni envoyée.
 
