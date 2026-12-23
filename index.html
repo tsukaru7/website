@@ -3,32 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>La vallée</title>
-<meta name="description" content="Un jeu de pouvoirs en 3D qui se joue avec les mains.">
+<title>Le rempart</title>
+<meta name="description" content="Défends le village avec la magie de tes mains, devant ta webcam.">
 <link rel="icon" href="data:,">
+<link rel="preload" href="fonts/grenze-gotisch-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
 <canvas id="world"></canvas>
 <main id="intro">
-  <h1>La vallée</h1>
-  <p>Des ombres traversent la vallée. Tes mains lancent le feu, la glace et la foudre.</p>
+  <h1>Le rempart</h1>
+  <p>Les morts sortent du château. Entre eux et le village, il n'y a que toi et tes mains.</p>
   <div class="actions">
-    <button id="start-camera">Entrer avec mes mains</button>
-    <button id="start-mouse" class="quiet">Essayer à la souris</button>
+    <button id="start-camera">Jouer avec mes mains</button>
+    <button id="start-mouse" class="quiet">Jouer à la souris</button>
   </div>
   <p id="status" role="status"></p>
   <p class="small">La caméra sert seulement à repérer tes mains. Ton image n'est ni affichée, ni enregistrée, ni envoyée.</p>
 </main>
 <div id="hud" hidden>
   <div id="stats"><div id="score">0</div><div id="combo"></div><div id="best"></div></div>
-  <div id="right"><button id="mute" class="quiet">Couper le son</button><div id="energy"><i></i></div><div id="energy-label">Météores</div></div>
+  <div id="right"><div class="label">Rempart</div><div id="health" class="gauge"><i></i></div><div id="energy-label" class="label">Météores</div><div id="energy" class="gauge"><i></i></div><button id="mute">Couper le son</button><button id="quality">Qualité auto</button></div>
+  <div id="boss" hidden><span>Le Roi des morts</span><div class="gauge"><i></i></div></div>
   <div id="banner" role="status"></div>
   <div id="wheel" aria-hidden="true"></div>
-  <div id="bar" role="group" aria-label="Pouvoirs"></div>
+  <div id="bar" role="group" aria-label="Sorts"></div>
 </div>
 <div id="hint" role="status"></div>
+<div id="over" role="alert" hidden><h2>Le rempart est tombé</h2><p id="final"></p><p id="restart-hint"></p></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -1,19 +1,20 @@
 import * as THREE from 'three';
 import { height, WATER_LEVEL } from './world.js';
+import { Gauntlet } from './gauntlet.js';
 
 export const POWERS = [
   { id: 'fire', name: 'Feu', color: [1.9, .55, .1], css: '#ff8a3d', sign: 'index', icon: '☝️' },
   { id: 'ice', name: 'Glace', color: [.35, 1, 1.6], css: '#7fdcff', sign: 'three', icon: '3 doigts' },
   { id: 'storm', name: 'Foudre', color: [1.1, 1, 2.2], css: '#b9a8ff', sign: 'horns', icon: '🤘' },
-  { id: 'wind', name: 'Tornade', color: [.35, 1.2, .75], css: '#7dffc0', sign: 'pinky', icon: 'auriculaire' },
+  { id: 'wind', name: 'Tornade', color: [.35, 1.2, .75], css: '#7dffc0', sign: 'pinky', icon: 'petit doigt' },
   { id: 'hole', name: 'Trou noir', color: [1.4, .25, 1.3], css: '#ff79ec', sign: null, icon: 'inventaire' },
 ];
 const v = () => new THREE.Vector3();
 
 export class Powers {
-  constructor(world, fx, shadows, sound) {
-    Object.assign(this, { world, fx, shadows, sound });
-    this.index = 0; this.charge = [0, 0]; this.was = ['open', 'open']; this.shots = []; this.fields = []; this.rain = 0; this.casts = 0; this.wheel = null; this.ice = 0;
+  constructor(world, fx, enemies, sound) {
+    Object.assign(this, { world, fx, enemies, sound });
+    this.index = 0; this.charge = [0, 0]; this.was = ['open', 'open']; this.shots = []; this.fields = []; this.rain = 0; this.casts = 0; this.wheel = null; this.ice = 0; this.locks = [null, null]; this.gauntlets = [0, 1].map(() => new Gauntlet(world));
     this.hole = world.add(new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.MeshBasicMaterial({ color: 0 }))); this.hole.visible = false;
     this.shards = Array.from({ length: 24 }, () => {
       const m = world.add(new THREE.Mesh(new THREE.OctahedronGeometry(.2).scale(.6, .6, 3), new THREE.MeshBasicMaterial({ color: new THREE.Color(.55, 1.1, 1.5) }))); m.visible = false; return m;
@@ -23,15 +24,16 @@ export class Powers {
   get power() { return POWERS[this.index]; }
   select(i) { if (i === this.index || !POWERS[i]) return; this.index = i; this.sound.select(); }
 
-  // Vise l'ombre la plus proche de la main à l'écran, sinon le décor.
-  aim(hand) {
-    let target = null, best = .2; const p = v(), aspect = this.world.camera.aspect;
-    for (const s of this.shadows.living) {
+  // Vise le squelette le plus proche de la main à l'écran, sinon le décor.
+  aim(hand, i) {
+    let target = null, best = .17; const held = this.locks[i]; const p = v(), aspect = this.world.camera.aspect;
+    for (const s of this.enemies.living) {
       p.copy(s.pos).project(this.world.camera); if (p.z > 1) continue;
-      const d = Math.hypot((p.x / 2 + .5 - hand.x) * Math.min(aspect, 1.6), .5 - p.y / 2 - hand.y);
+      // La cible déjà visée est gardée : la visée ne saute pas d'un squelette à l'autre.
+      const d = Math.hypot((p.x / 2 + .5 - hand.x) * Math.min(aspect, 1.6), .5 - p.y / 2 - hand.y) * (s === held ? .6 : 1);
       if (d < best) { best = d; target = s; }
     }
-    if (target) return { target, point: target.pos.clone() };
+    this.locks[i] = target; if (target) return { target, point: target.pos.clone() };
     const cam = this.world.camera.position, dir = this.world.project(hand.x, hand.y, 1, v()).sub(cam);
     for (let d = 6; d < 32; d += .5) {
       const q = cam.clone().addScaledVector(dir, d), y = Math.max(height(q.x, q.z), WATER_LEVEL);
@@ -46,9 +48,11 @@ export class Powers {
     this.shots.push(shot);
   }
 
-  cast(hand, charge) {
-    this.casts++; const { target, point } = this.aim(hand), from = this.world.project(hand.x, hand.y, 3, v()), { id, color } = this.power;
-    this.sound.cast(id); this.fx.burst(from, 24, 3, color, .05, .5);
+  palm(hand) { return this.world.project(hand.x, hand.y + .07, 2.8, v()); }
+
+  cast(hand, charge, i) {
+    this.casts++; const { target, point } = this.aim(hand, i), from = this.palm(hand), { id, color } = this.power;
+    this.sound.cast(id); this.fx.burst(from, 24, 3, color, .05, .5); this.world.flash(from, color, 6);
     if (id === 'fire') this.shoot('fire', from, point, target, charge, 24);
     if (id === 'ice') for (let i = -2; i <= 2; i++) this.shoot('ice', from, point.clone().add(v().set(i * 1.1, Math.abs(i) * .15, 0)), i ? null : target, charge, 32);
     if (id === 'storm') this.strike(point, target, charge);
@@ -61,25 +65,25 @@ export class Powers {
     this.fx.bolt(top, point, .13 + charge * .12, color, .45); this.fx.bolt(top, point, .06, color, .3);
     this.fx.burst(point, 60, 9, [1, .9, 2.2], .16, .7, 6); this.world.explode(point, [.9, .8, 2], .5);
     const hit = new Set(); let from = point;
-    if (target) { hit.add(target); this.shadows.hurt(target, 1.3 + charge * 2, [1, .9, 2]); }
-    // L'éclair rebondit sur les ombres voisines.
+    if (target) { hit.add(target); this.enemies.hurt(target, 1.3 + charge * 2, [1, .9, 2]); }
+    // L'éclair rebondit sur les squelettes voisins.
     for (let i = 0; i < 2 + Math.round(charge * 2); i++) {
-      const next = this.shadows.living.filter(s => !hit.has(s) && s.pos.distanceTo(from) < 9).sort((a, b) => a.pos.distanceTo(from) - b.pos.distanceTo(from))[0]; if (!next) break;
-      this.fx.bolt(from, next.pos, .07, color, .4); hit.add(next); from = next.pos.clone(); this.shadows.hurt(next, 1 + charge, [1, .9, 2]);
+      const next = this.enemies.living.filter(s => !hit.has(s) && s.pos.distanceTo(from) < 9).sort((a, b) => a.pos.distanceTo(from) - b.pos.distanceTo(from))[0]; if (!next) break;
+      this.fx.bolt(from, next.pos, .07, color, .4); hit.add(next); from = next.pos.clone(); this.enemies.hurt(next, 1 + charge, [1, .9, 2]);
     }
   }
 
-  meteors() { this.shadows.energy = 0; this.rain = 16; this.rainTimer = 0; this.casts++; this.ultimates = (this.ultimates ?? 0) + 1; this.sound.cast('meteors'); this.world.shake = .5; }
+  meteors() { this.enemies.energy = 0; this.rain = 16; this.rainTimer = 0; this.casts++; this.ultimates = (this.ultimates ?? 0) + 1; this.sound.cast('meteors'); this.world.shake = .5; }
 
   impact(shot) {
     const at = shot.pos;
     if (shot.kind === 'ice') {
-      this.shadows.damageArea(at, 1.1, .5 + shot.charge * .6, [.5, 1.1, 1.6], 3.5); this.fx.burst(at, 26, 5, [.4, 1, 1.5], .13, .9, 7); this.sound.shatter();
+      this.enemies.damageArea(at, 1.1, .5 + shot.charge * .6, [.5, 1.1, 1.6], 3.5); this.fx.burst(at, 26, 5, [.4, 1, 1.5], .13, .9, 7); this.sound.shatter();
       if (at.y < WATER_LEVEL + .8) { this.world.u.uIce.value.x = at.x; this.world.u.uIce.value.y = at.z; this.ice = 4 + shot.charge * 5; }
       return;
     }
     const big = shot.kind === 'meteor' ? 1 : shot.charge;
-    this.shadows.damageArea(at, 2 + big * 2.4, 1.2 + big * 2.2, [2, .8, .2]);
+    this.enemies.damageArea(at, 2 + big * 2.4, 1.2 + big * 2.2, [2, .8, .2]);
     this.fx.burst(at, 90 + big * 90, 7 + big * 7, [1.8, .5, .08], .3 + big * .15, .9, 4); this.fx.burst(at, 30, 3, [2, 1.3, .5], .9, .35);
     this.world.explode(at, [1.7, .6, .12], .3 + big * .5); this.sound.boom();
   }
@@ -87,12 +91,13 @@ export class Powers {
   updateHands(dt, hands) {
     const wheelHand = hands.find(h => h.seen && h.gesture === 'victory');
     if (wheelHand) {
-      this.wheel ??= { x: Math.min(.75, Math.max(.25, wheelHand.x)), y: Math.min(.62, Math.max(.38, wheelHand.y)), pick: this.index };
-      const dx = (wheelHand.x - this.wheel.x) * innerWidth, dy = (wheelHand.y - this.wheel.y) * innerHeight;
-      if (Math.hypot(dx, dy) > Math.min(innerWidth, innerHeight) * .07) this.wheel.pick = Math.round(((Math.atan2(dy, dx) + Math.PI / 2 + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * 5) % 5;
-    } else if (this.wheel) { this.select(this.wheel.pick); this.wheel = null; this.opened = true; }
+      // La roue s'ouvre autour de la main ; seul le déplacement depuis l'ouverture compte.
+      const w = this.wheel ??= { hand: wheelHand, ox: wheelHand.x, oy: wheelHand.y, x: Math.min(.75, Math.max(.25, wheelHand.x)), y: Math.min(.6, Math.max(.4, wheelHand.y)), pick: this.index };
+      const dx = (wheelHand.x - w.ox) * innerWidth, dy = (wheelHand.y - w.oy) * innerHeight;
+      if (Math.hypot(dx, dy) > Math.min(innerWidth, innerHeight) * .065) w.pick = Math.round(((Math.atan2(dy, dx) + Math.PI / 2 + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * 5) % 5;
+    } else if (this.wheel) { if (this.wheel.hand.seen) { this.select(this.wheel.pick); this.opened = true; } this.wheel = null; }
 
-    const both = hands.every(h => h.seen && h.gesture === 'fist') && this.shadows.energy >= 1;
+    const both = hands.every(h => h.seen && h.gesture === 'fist') && this.enemies.energy >= 1;
     hands.forEach((hand, i) => {
       const gesture = hand.seen ? hand.gesture : 'lost', before = this.was[i];
       if (gesture === 'fist') {
@@ -102,35 +107,36 @@ export class Powers {
         if (both && this.charge.every(c => c === 1)) this.armed = true;
       } else if (before === 'fist') {
         // Deux poings chargés puis ouverts, jauge pleine : pluie de météores.
-        if (gesture === 'open') { if (this.armed) { this.meteors(); this.charge = [0, 0]; } else if (this.charge[i] > .12) this.cast(hand, this.charge[i]); }
+        if (gesture === 'open') { if (this.armed) { this.meteors(); this.charge = [0, 0]; } else if (this.charge[i] > .12) this.cast(hand, this.charge[i], i); }
         this.armed = false; this.charge[i] = 0;
       } else if (gesture !== before) { const p = POWERS.findIndex(q => q.sign === gesture); if (p >= 0) { this.select(p); this.signed = true; } }
-      this.was[i] = gesture;
+      this.was[i] = gesture; if (hand.seen) this.aim(hand, i); else this.locks[i] = null;
+      this.gauntlets[i].update(dt, hand, this.power.color, this.charge[i]);
     });
   }
 
   // Énergie qui converge dans le poing pendant la charge.
   gather(hand, charge, color, dt) {
-    const at = this.world.project(hand.x, hand.y, 3, v());
-    this.fx.spark(at.x, at.y, at.z, 0, 0, 0, color.map(c => c * .55), .16 + charge * .34 + Math.random() * .04, .05 + dt * 2);
+    const at = this.palm(hand);
+    this.fx.spark(at.x, at.y, at.z, 0, 0, 0, color.map(c => c * .55), .1 + charge * .24 + Math.random() * .04, .05 + dt * 2);
     for (let n = Math.min(6, dt * (60 + charge * 160)); n > Math.random(); n--) {
-      const a = Math.random() * Math.PI * 2, r = .3 + Math.random() * .4, s = 2.4;
+      const a = Math.random() * Math.PI * 2, r = .2 + Math.random() * .3, s = 2.4;
       this.fx.spark(at.x + Math.cos(a) * r, at.y + Math.sin(a) * r, at.z, -Math.cos(a) * r * s - Math.sin(a) * .5, -Math.sin(a) * r * s + Math.cos(a) * .5, 0, color, .06, .45);
     }
   }
 
   update(dt, hands) {
-    this.updateHands(dt, hands); this.shadows.ultimate = this.rain > 0;
+    this.updateHands(dt, hands); this.enemies.ultimate = this.rain > 0;
     if (this.rain > 0 && (this.rainTimer -= dt) <= 0) {
-      this.rain--; this.rainTimer = .14; const prey = this.shadows.living, target = prey.length && Math.random() < .75 ? prey[Math.floor(Math.random() * prey.length)] : null;
+      this.rain--; this.rainTimer = .14; const prey = this.enemies.living, target = prey.length && Math.random() < .75 ? prey[Math.floor(Math.random() * prey.length)] : null;
       const x = (Math.random() - .5) * 24, z = -5 - Math.random() * 22, point = target ? target.pos.clone() : v().set(x, Math.max(height(x, z), WATER_LEVEL), z);
-      this.shoot('meteor', point.clone().add(v().set(9 + Math.random() * 6, 24, -6)), point, target, 1, 30);
+      this.shoot('meteor', point.clone().add(v().set(9 + Math.random() * 6, 24, -6)), point, target, 1, 32);
     }
     this.shots = this.shots.filter(shot => {
       shot.age += dt;
       if (shot.target?.alive) { shot.point.copy(shot.target.pos); shot.vel.lerp(shot.point.clone().sub(shot.pos).normalize().multiplyScalar(shot.speed), Math.min(1, dt * 9)); }
       const step = shot.speed * dt, arrived = shot.pos.distanceTo(shot.point) < step + .3; shot.pos.addScaledVector(shot.vel, dt);
-      const touched = this.shadows.living.some(s => s.pos.distanceTo(shot.pos) < s.size + .35), ground = shot.pos.y < Math.max(height(shot.pos.x, shot.pos.z), WATER_LEVEL);
+      const touched = this.enemies.living.some(s => s.pos.distanceTo(shot.pos) < s.size + .35), ground = shot.pos.y < Math.max(height(shot.pos.x, shot.pos.z), WATER_LEVEL);
       if (shot.kind === 'ice') { if (shot.mesh) { shot.mesh.position.copy(shot.pos); shot.mesh.lookAt(shot.pos.clone().add(shot.vel)); } this.fx.spark(shot.pos.x, shot.pos.y, shot.pos.z, 0, 0, 0, [.25, .7, 1.1], .12, .35); }
       else {
         const size = shot.kind === 'meteor' ? .75 : .35 + shot.charge * .5;
@@ -160,7 +166,7 @@ export class Powers {
           this.fx.spark(f.pos.x + Math.cos(a) * r, f.pos.y + Math.sin(a) * r * .32, f.pos.z + Math.sin(a) * r, -Math.sin(a) * s - Math.cos(a) * 2, Math.cos(a) * s * .32, Math.cos(a) * s - Math.sin(a) * 2, Math.random() < .5 ? [1.5, .3, 1.2] : [1.6, .8, .3], .34, .4);
         }
         this.world.attractors.push(f.pos); this.pull(f, 8 + f.charge * 4, 13, .7 * dt, dt);
-        if (f.life <= 0) { this.shadows.damageArea(f.pos, 3.5 + f.charge * 2, 2.5 + f.charge * 3, [1.5, .4, 1.3]); this.fx.burst(f.pos, 220, 15, [1.5, .3, 1.4], .28, 1.1); this.world.explode(f.pos, [1.5, .3, 1.4], .9); this.sound.boom(); }
+        if (f.life <= 0) { this.enemies.damageArea(f.pos, 3.5 + f.charge * 2, 2.5 + f.charge * 3, [1.5, .4, 1.3]); this.fx.burst(f.pos, 220, 15, [1.5, .3, 1.4], .28, 1.1); this.world.explode(f.pos, [1.5, .3, 1.4], .9); this.sound.boom(); }
       }
       return f.life > 0;
     });
@@ -168,9 +174,9 @@ export class Powers {
   }
 
   pull(field, radius, force, damage, dt) {
-    for (const s of this.shadows.living) {
+    for (const s of this.enemies.living) {
       const d = s.pos.distanceTo(field.pos); if (d > radius + s.size) continue;
-      s.pos.addScaledVector(field.pos.clone().sub(s.pos).normalize(), Math.min(d, force * dt * (s.boss ? .15 : 1) * .6)); this.shadows.hurt(s, damage);
+      s.pos.addScaledVector(field.pos.clone().sub(s.pos).normalize(), Math.min(d, force * dt * (s.boss ? .15 : 1) * .6)); this.enemies.hurt(s, damage);
     }
   }
 }
