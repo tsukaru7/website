@@ -1,0 +1,16 @@
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#050a1c;color:#eaf3ff;font:17px/1.5 ui-rounded,"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif}
+#world{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#intro{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:16px;padding:clamp(24px,6vw,80px);transition:opacity 1.2s;background:linear-gradient(to top,#030818e0,#03081800 75%)}
+#intro.gone{opacity:0;pointer-events:none;visibility:hidden;transition:opacity 1.2s,visibility 0s 1.2s}
+h1{font-size:clamp(56px,12vw,150px);line-height:.95;font-weight:300;letter-spacing:-.04em}
+.actions{display:flex;flex-wrap:wrap;gap:12px}
+button{font:inherit;padding:13px 24px;border-radius:99px;border:1px solid #a5ffe1;background:#a5ffe1;color:#04231d;cursor:pointer}
+button.quiet{background:#0b163680;color:#eaf3ff;border-color:#7f93c5}
+button:hover{filter:brightness(1.12)}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button:disabled{opacity:.5;cursor:wait}
+#status:empty{display:none}
+.small{font-size:14px;color:#b4c2e2;max-width:60ch}
+#hint{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);width:max-content;max-width:90vw;text-align:center;padding:9px 20px;border-radius:99px;background:#060e26b0;opacity:0;transition:opacity .8s;pointer-events:none}
+#hint.on{opacity:1}
