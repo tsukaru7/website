@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GestureReader, readPose } from '../js/gestures.js';
+import { GestureReader, readPose } from '../source/src/jeu/gestes.js';
 
 // Main synthétique : chaque doigt vaut 1 (tendu) à 0 (replié).
 function hand(fingers) {
