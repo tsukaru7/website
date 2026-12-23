@@ -3,19 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Le rempart</title>
-<meta name="description" content="Défends le village avec la magie de tes mains, devant ta webcam.">
+<title>Les mains du mage</title>
+<meta name="description" content="Un bac à sable magique qui se joue avec les mains, devant ta webcam.">
 <link rel="icon" href="data:,">
 <link rel="preload" href="fonts/grenze-gotisch-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js"}}</script>
 </head>
 <body>
 <canvas id="world"></canvas>
-<div id="vignette"></div><div id="hurt"></div>
 <main id="intro">
-  <h1>Le rempart</h1>
-  <p>Les morts sortent du château. Entre eux et le village, il n'y a que toi et tes mains.</p>
+  <h1>Les mains<br>du mage</h1>
+  <p>Une prairie, un vieux donjon, et tes mains pour tout casser. Puis tout réparer.</p>
   <div class="actions">
     <button id="start-camera">Jouer avec mes mains</button>
     <button id="start-mouse" class="quiet">Jouer à la souris</button>
@@ -24,16 +23,19 @@
   <p class="small">La caméra sert seulement à repérer tes mains. Ton image n'est ni affichée, ni enregistrée, ni envoyée.</p>
 </main>
 <div id="hud" hidden>
-  <div id="stats"><div id="score">0</div><div id="combo"></div><div id="best"></div></div>
-  <div id="right"><div class="label">Rempart</div><div id="health" class="gauge"><i></i></div><div id="energy-label" class="label">Météores</div><div id="energy" class="gauge"><i></i></div></div>
-  <div id="tools"><button id="mute">Couper le son</button><button id="hour">Crépuscule</button><button id="quality">Qualité auto</button><button id="diag">Infos</button><pre id="numbers" hidden></pre></div>
-  <div id="boss" hidden><span>Le Roi des morts</span><div class="gauge"><i></i></div></div>
-  <div id="banner" role="status"></div>
+  <div id="tools"><button id="repair">Tout réparer</button><button id="help">Gestes</button><button id="hour">Jour</button><button id="mute">Couper le son</button><button id="quality">Qualité auto</button><button id="diag">Infos</button></div>
+  <dl id="gestures" hidden>
+    <div><dt>Poing, puis main ouverte</dt><dd>préparer, puis lancer. <kbd>clic</kbd></dd></div>
+    <div><dt>Index levé, d'un trait</dt><dd>trancher. <kbd>clic droit</kbd></dd></div>
+    <div><dt>✌️ tenu</dt><dd>choisir un sort. <kbd>E</kbd> ou <kbd>1</kbd> à <kbd>6</kbd></dd></div>
+    <div><dt>Trois doigts tenus</dt><dd>avancer. <kbd>ZQSD</kbd></dd></div>
+    <div><dt>Main au bord de l'écran</dt><dd>tourner. <kbd>←</kbd> <kbd>→</kbd></dd></div>
+  </dl>
+  <pre id="numbers" hidden></pre>
   <div id="wheel" aria-hidden="true"></div>
   <div id="bar" role="group" aria-label="Sorts"></div>
 </div>
 <div id="hint" role="status"></div>
-<div id="over" role="alert" hidden><h2>Le rempart est tombé</h2><p id="final"></p><p id="restart-hint"></p></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

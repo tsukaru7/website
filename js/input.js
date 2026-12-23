@@ -18,7 +18,7 @@ const makeHand = () => ({ seen: false, frames: 0, lastSeen: -1e9, x: .5, y: .5, 
 export const hands = [makeHand(), makeHand()];
 export const stats = { mode: '', fps: 0, delay: 0, interval: 33 };
 
-const PALM = [0, 5, 9, 13, 17], REACH_X = 1.45, REACH_Y = .95, TOP = .54; // toute la hauteur utile de la caméra tombe sur le champ de bataille
+const PALM = [0, 5, 9, 13, 17], REACH_X = 1.45, REACH_Y = 1.6, TOP = .04; // on atteint les bords de l'écran sans sortir du cadre de la caméra
 // Une perte plus courte que ça (flou, main rapide) passe inaperçue. S'allonge si la machine analyse lentement.
 const grace = () => Math.min(1800, Math.max(380, stats.interval * 3.2));
 
@@ -73,7 +73,7 @@ export function receive(found, world, aspect, now) {
     const cx = PALM.reduce((s, k) => s + points[k].x, 0) / 5, cy = PALM.reduce((s, k) => s + points[k].y, 0) / 5;
     const size = Math.max(.02, Math.hypot((points[0].x - points[9].x) * aspect, points[0].y - points[9].y), Math.hypot((points[5].x - points[17].x) * aspect, points[5].y - points[17].y) * 1.25);
     // Zone utile réduite : on atteint les bords de l'écran sans sortir du cadre.
-    return { points, world: world[i], cx, cy, size, x: clamp((.5 - cx) * REACH_X + .5, .03, .97), y: clamp((cy - .55) * REACH_Y + .62, TOP, .9) };
+    return { points, world: world[i], cx, cy, size, x: clamp((.5 - cx) * REACH_X + .5, .03, .97), y: clamp((cy - .52) * REACH_Y + .5, TOP, .95) };
   });
   const pairs = [];
   detections.forEach((det, d) => hands.forEach((hand, h) => {
@@ -119,18 +119,18 @@ export function follow(now, dt) {
   }
 }
 
-// Souris : clic maintenu = poing, E = inventaire.
+// Souris : clic maintenu = poing, clic droit maintenu = index, E = inventaire.
 export function startMouse(canvas) {
   const hand = hands[0]; let curl = 0;
   const move = e => { hand.seen = true; hand.x = e.clientX / innerWidth; hand.y = Math.max(TOP, e.clientY / innerHeight); };
   canvas.addEventListener('pointermove', move);
-  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); move(e); hand.gesture = 'fist'; });
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); move(e); hand.gesture = e.button === 2 ? 'index' : 'fist'; });
   for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => { hand.gesture = 'open'; });
   addEventListener('keydown', e => { if (e.key.toLowerCase() === 'e' && !e.repeat) { hand.seen = true; hand.gesture = 'victory'; } });
   addEventListener('keyup', e => { if (e.key.toLowerCase() === 'e' && hand.gesture === 'victory') hand.gesture = 'open'; });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   return (now, dt) => {
     curl += ((hand.gesture === 'fist' ? 1 : 0) - curl) * (1 - Math.exp(-dt * 18));
-    hand.shape.forEach((s, i) => { for (const a of 'xyz') s[a] = OPEN[i][a] + (CLOSED[i][a] - OPEN[i][a]) * curl; });
+    const point = hand.gesture === 'index'; hand.shape.forEach((s, i) => { const k = point ? (i > 4 && i < 9 ? 0 : 1) : curl; for (const a of 'xyz') s[a] += (OPEN[i][a] + (CLOSED[i][a] - OPEN[i][a]) * k - s[a]) * .5; });
   };
 }

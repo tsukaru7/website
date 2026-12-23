@@ -1,21 +1,21 @@
 import * as THREE from 'three';
 
-const MAX = 5000, POINTS = 26, BOLTS = 14;
+const MAX = 4200, POINTS = 26, BOLTS = 14;
 
 // Réserve commune d'étincelles et d'éclairs : rien n'est créé en cours de jeu.
 export class Effects {
   constructor(world) {
     this.world = world; this.next = 0;
     this.pos = new Float32Array(MAX * 3); this.vel = new Float32Array(MAX * 3); this.color = new Float32Array(MAX * 3);
-    this.size = new Float32Array(MAX); this.life = new Float32Array(MAX); this.span = new Float32Array(MAX).fill(1); this.fall = new Float32Array(MAX); this.show = new Float32Array(MAX);
+    this.size = new Float32Array(MAX); this.life = new Float32Array(MAX); this.span = new Float32Array(MAX).fill(1); this.fall = new Float32Array(MAX); this.show = new Float32Array(MAX); this.solid = new Float32Array(MAX); this.grow = new Float32Array(MAX);
     const geometry = new THREE.BufferGeometry();
     const attribute = (name, array, n) => { const a = new THREE.BufferAttribute(array, n).setUsage(THREE.DynamicDrawUsage); geometry.setAttribute(name, a); return a; };
-    this.attributes = [attribute('position', this.pos, 3), attribute('aColor', this.color, 3), attribute('aSize', this.show, 1)];
+    this.attributes = [attribute('position', this.pos, 3), attribute('aColor', this.color, 3), attribute('aSize', this.show, 1), attribute('aSolid', this.solid, 1)];
     world.add(new THREE.Points(geometry, world.material(
-      `attribute vec3 aColor; attribute float aSize; varying vec3 vC; void main(){ vec4 p=viewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; vC=aColor;
-        gl_PointSize=aSize<=0.?0.:min(uPixel*aSize*700./max(-p.z,.5),uPixel*230.); if(aSize<=0.) gl_Position=vec4(2.,2.,2.,1.); }`,
-      `varying vec3 vC; void main(){ float d=length(gl_PointCoord-.5)*2.; float a=exp(-d*d*4.5)*(1.-smoothstep(.75,1.,d)); gl_FragColor=vec4((vC+vC*exp(-d*d*25.))*a,1.); }`,
-      { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
+      `attribute vec3 aColor; attribute float aSize,aSolid; varying vec4 vC; void main(){ vec4 p=viewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; vC=vec4(aColor,aSolid);
+        gl_PointSize=aSize<=0.?0.:min(uPixel*aSize*700./max(-p.z,.5),uPixel*420.); if(aSize<=0.) gl_Position=vec4(2.,2.,2.,1.); }`,
+      `varying vec4 vC; void main(){ vec2 q=gl_PointCoord-.5; float d=length(q)*2.; if(d>1.) discard; vec3 col; float a; if(vC.w>.01){ a=smoothstep(1.,.45,d+(nz(gl_FragCoord.xy*.09)-.5)*.5)*vC.w; col=vC.rgb*(uSunCol*(.3-q.y*.42-q.x*.18)+uSkyCol*.3)*a; } else { a=0.; float g=exp(-d*d*4.5)*(1.-smoothstep(.75,1.,d)); col=(vC.rgb+vC.rgb*exp(-d*d*25.))*g; a=min(.85,max(col.r,max(col.g,col.b))*.55); } gl_FragColor=vec4(finish(col),a); }`,
+      { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthWrite: false }))).renderOrder = 12;
 
     this.bolts = Array.from({ length: BOLTS }, () => {
       const g = new THREE.BufferGeometry(), index = [];
@@ -30,8 +30,11 @@ export class Effects {
   spark(x, y, z, vx, vy, vz, color, size, life, fall = 0) {
     const i = this.next, k = i * 3; this.next = (i + 1) % MAX;
     this.pos[k] = x; this.pos[k + 1] = y; this.pos[k + 2] = z; this.vel[k] = vx; this.vel[k + 1] = vy; this.vel[k + 2] = vz;
-    this.color.set(color, k); this.size[i] = size; this.life[i] = this.span[i] = life; this.fall[i] = fall;
+    this.color.set(color, k); this.size[i] = size; this.life[i] = this.span[i] = life; this.fall[i] = fall; this.solid[i] = 0; this.grow[i] = 0; return i;
   }
+  // Fumée ou poussière : opaque, éclairée par le soleil, elle gonfle et s'efface.
+  puff(x, y, z, vx, vy, vz, color, size, life, thick = .7) { const i = this.spark(x, y, z, vx, vy, vz, color, size, life, -.4); this.solid[i] = thick; this.thick ??= new Float32Array(MAX); this.thick[i] = thick; this.grow[i] = 1; }
+  dust(at, count, spread, color = [.62, .56, .48]) { for (let i = 0; i < count; i++) { const a = Math.random() * 6.283, r = Math.random() * spread; this.puff(at.x + Math.cos(a) * r, at.y + Math.random() * spread * .5, at.z + Math.sin(a) * r, Math.cos(a) * spread * .8, .5 + Math.random(), Math.sin(a) * spread * .8, color, .5 + Math.random() * spread * .5, 1 + Math.random() * 1.4, .55); } }
 
   burst(at, count, speed, color, size, life, fall = 0) {
     for (let i = 0; i < count; i++) {
@@ -59,7 +62,7 @@ export class Effects {
       life[i] -= dt; const k = i * 3;
       vel[k] *= drag; vel[k + 1] = vel[k + 1] * drag - this.fall[i] * dt; vel[k + 2] *= drag;
       pos[k] += vel[k] * dt; pos[k + 1] += vel[k + 1] * dt; pos[k + 2] += vel[k + 2] * dt;
-      this.show[i] = this.size[i] * Math.max(0, life[i] / this.span[i]);
+      const t = Math.max(0, life[i] / this.span[i]); if (this.grow[i]) { this.show[i] = this.size[i] * (1.6 - t); this.solid[i] = this.thick[i] * Math.min(1, t * 2.2) * Math.min(1, (1 - t) * 8); } else this.show[i] = this.size[i] * t;
     }
     for (const a of this.attributes) a.needsUpdate = true;
     for (const b of this.bolts) if (b.life > 0) { b.life -= dt; b.mesh.material.opacity = Math.max(0, b.life / b.span) * (.6 + Math.random() * .4); b.mesh.visible = b.life > 0; }

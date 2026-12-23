@@ -1,71 +1,75 @@
 import { World } from './world.js';
-import { loadAssets } from './assets.js';
-import { hands, stats, startCamera, startMouse } from './input.js';
+import { Ruin } from './ruin.js';
+import { Fire } from './fire.js';
 import { Effects } from './fx.js';
-import { Enemies } from './enemies.js';
-import { Powers } from './powers.js';
+import { Spells } from './spells.js';
 import { Hud } from './hud.js';
 import { Sound } from './sound.js';
+import { hands, stats, startCamera, startMouse } from './input.js';
+import { height } from './land.js';
 
 const $ = id => document.getElementById(id), status = text => { $('status').textContent = text; };
-const sound = new Sound(); let world, fx, enemies, powers, hud, poll = () => {}, mode = null, last = performance.now();
+const sound = new Sound(), keys = new Set(); let world, ruin, fire, fx, spells, hud, poll = () => {}, mode = null, last = performance.now(), frames = 0;
 const enable = on => { $('start-camera').disabled = $('start-mouse').disabled = !on; };
 
-enable(false);
+enable(false); status('La prairie se prépare…');
 try {
-  const assets = await loadAssets(p => status(`Chargement du royaume… ${Math.round(p * 100)} %`));
-  world = new World($('world'), assets); fx = new Effects(world); enemies = new Enemies(world, fx, sound); powers = new Powers(world, fx, enemies, sound); hud = new Hud(powers, enemies);
-  // Prépare tous les effets d'avance pour éviter les saccades en jeu.
-  for (const s of enemies.list) s.root.visible = true; world.renderer.compile(world.scene, world.camera); for (const s of enemies.list) s.root.visible = false;
-  enemies.onFall = () => { $('final').textContent = `Vague ${enemies.wave}, ${enemies.score} points`; $('restart-hint').textContent = mode === 'camera' ? 'Ferme le poing pour recommencer' : 'Clique pour recommencer'; $('over').hidden = false; overTime = 0; };
-  world.beforeRender = dt => {
-    world.flames.forEach(f => { for (let i = 0; i < 2; i++) fx.spark(f.x + (Math.random() - .5) * .1, f.y, f.z + (Math.random() - .5) * .1, (Math.random() - .5) * .2, .9 + Math.random() * .6, 0, [1.1, .42, .08], .11 + Math.random() * .06, .35 + Math.random() * .2); });
-    if (mode) { if (!enemies.over) powers.update(dt, hands); enemies.update(dt); } fx.update(dt);
-  };
+  world = new World($('world')); ruin = await Ruin.create(world); fx = new Effects(world); fire = new Fire(world, ruin, fx); spells = new Spells(world, ruin, fire, fx, sound); hud = new Hud(spells);
+  // Le pont porte, les murs arrêtent.
+  const bridge = ruin.pieces.filter(p => p.group === 'bridge' && p.size[0] > 2), solid = ruin.pieces.filter(p => ['keep', 'cottage', 'barn'].includes(p.group) || p.tree !== undefined);
+  world.floor = (x, z) => bridge.reduce((y, p) => (p.state === 'home' && Math.abs(p.p.x - x) < 1.2 && Math.abs(p.p.z - z) < .5 ? Math.max(y, p.p.y + .05) : y), -9);
+  world.blocked = (x, z) => { const at = { x, y: height(x, z) + 1.1, z }; return solid.some(p => p.state === 'home' && Math.abs(p.p.x - x) < 3 && Math.abs(p.p.z - z) < 3 && ruin.distance(p, world.camera.position.clone().set(at.x, at.y, at.z)) < .55); };
+  // Prépare tous les effets d'avance pour éviter les saccades au premier sort.
+  const hidden = []; world.scene.traverse(o => { if (!o.visible) { hidden.push(o); o.visible = true; } }); world.renderer.compile(world.scene, world.camera); for (const o of hidden) o.visible = false;
   status(''); enable(true); requestAnimationFrame(frame);
-} catch (error) { console.error(error); status('Le royaume n\'a pas pu se charger. Recharge la page, avec Chrome ou Edge à jour.'); }
+} catch (error) { console.error(error); status('La prairie n\'a pas pu se charger. Recharge la page, avec Chrome ou Edge à jour.'); }
 
-// Chaque leçon s'arrête quand le geste est réussi ; les vagues commencent ensuite.
+// Chaque leçon disparaît dès que le geste est réussi.
 const LESSONS = [
-  { camera: 'Le cercle au sol suit ta main. Ferme le poing pour charger', mouse: 'Le cercle au sol suit la souris. Maintiens le clic pour charger', done: () => powers.charge.some(c => c > .6) },
-  { camera: 'Garde le cercle sur le squelette et ouvre grand la main', mouse: 'Garde le cercle sur le squelette et relâche', done: () => powers.casts > 0 },
+  { camera: 'Vise le donjon et ferme le poing', mouse: 'Vise le donjon et maintiens le clic', done: () => spells.charge.some(c => c > .6) || spells.casts > 0 },
+  { camera: 'Ouvre grand la main pour lancer', mouse: 'Relâche pour lancer', done: () => spells.casts > 0 },
+  { camera: 'Lève l\'index seul, puis tranche le donjon d\'un geste', mouse: 'Maintiens le clic droit et tranche le donjon', done: () => spells.cuts > 0 },
+  { camera: 'Tiens ✌️ pour choisir un autre sort, puis ouvre la main', mouse: 'Maintiens E pour choisir un autre sort', done: () => spells.signed },
+  { camera: 'Avec le sort Temps, garde le poing fermé : tout se répare', mouse: 'Avec le sort Temps, maintiens le clic : tout se répare', done: () => spells.rewinds > 1.5 },
 ];
-let lesson = 0, shown = 0, ultimateHint = 0, extraHint = 0, overTime = 0;
-
+let lesson = 0, shown = 0;
 function teach(dt) {
   const hint = $('hint'), seen = hands.some(h => h.seen); let text = '';
-  if (lesson < LESSONS.length) {
-    if (lesson < 2 && !enemies.list.some(s => s.state !== 'off')) enemies.spawn('minion', true);
-    if (mode === 'camera' && !seen) text = 'Montre ta main ouverte à la caméra'; else { text = LESSONS[lesson][mode]; shown += dt; }
-    if (LESSONS[lesson].done() || shown > 22) { lesson++; shown = 0; if (lesson === LESSONS.length) enemies.begin(); }
-  } else if (mode === 'camera' && !seen) text = 'Je ne vois plus ta main';
-  else if (enemies.wave === 1 && !powers.opened && !powers.signed && extraHint < 9) { extraHint += dt; text = mode === 'camera' ? 'Pour changer de sort, tiens ✌️ puis va vers celui que tu veux' : 'Pour changer de sort, maintiens E ou appuie sur 1 à 5'; }
-  else if (enemies.energy >= 1 && !powers.ultimates && ultimateHint < 12) { ultimateHint += dt; text = mode === 'camera' ? 'Jauge pleine : charge les deux poings, puis ouvre les mains' : 'Jauge pleine : appuie sur Espace'; }
-  if (text && hint.textContent !== text) hint.textContent = text; hint.classList.toggle('on', !!text && !powers.wheel && !enemies.over);
+  if (mode === 'camera' && !seen) text = lesson ? 'Je ne vois plus ta main' : 'Montre ta main ouverte à la caméra';
+  else if (spells.missed && world.real - spells.missed < 2) text = 'Rien à attraper ici, vise une pierre ou un arbre';
+  else if (lesson < LESSONS.length) { text = LESSONS[lesson][mode]; shown += dt; if (LESSONS[lesson].done() || shown > 24) { lesson++; shown = 0; } }
+  if (text && hint.textContent !== text) hint.textContent = text; hint.classList.toggle('on', !!text && !spells.wheel && !spells.stroke.live);
+}
+
+// Main tenue tout au bord : le regard tourne de ce côté. Trois doigts levés : on avance.
+function move(dt) {
+  const has = (...codes) => (codes.some(c => keys.has(c)) ? 1 : 0); let forward = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown'), turn = has('ArrowRight') - has('ArrowLeft');
+  for (const h of hands) { if (!h.seen || spells.stroke.live || spells.wheel) continue; if (h.gesture === 'three') forward = 1; const e = Math.abs(h.x - .5) - .36; if (e > 0) turn += Math.sign(h.x - .5) * Math.min(1, e / .1); }
+  world.turning = (world.turning ?? 0) + (Math.max(-1, Math.min(1, turn)) - (world.turning ?? 0)) * (1 - Math.exp(-dt * 6)); if (Math.abs(world.turning) > .01) world.yaw -= world.turning * dt * 1.05; world.walk(forward, has('KeyD') - has('KeyA'), dt); world.moveCamera(dt);
 }
 
 function frame(now) {
-  requestAnimationFrame(frame); const dt = Math.min((now - last) / 1000, .25); last = now; frames++;
-  poll(now, dt); world.update(dt, hands); if (!mode) return;
-  teach(dt); hud.update(hands);
-  if (enemies.over && (overTime += dt) > 2 && hands.some(h => h.seen && h.gesture === 'fist')) { $('over').hidden = true; enemies.reset(); powers.charge = [0, 0]; powers.was = ['open', 'open']; enemies.begin(); }
+  requestAnimationFrame(frame); const real = Math.min((now - last) / 1000, .25); last = now; frames++; step(real, now);
+}
+function step(real, now) {
+  poll(now, real); const dt = Math.min(real, .05); let world_dt = dt;
+  if (mode) { move(dt); world_dt = spells.update(dt, hands); }
+  fire.update(world_dt); ruin.update(world_dt); fx.update(ruin.rewinding ? dt : world_dt); const moved = ruin.write(); world.update(world_dt, real, moved); if (mode) { teach(dt); hud.update(hands); }
 }
 
-function enter(chosen) { mode = chosen; powers.lead = chosen === 'camera' ? .13 : 0; $('intro').classList.add('gone'); $('hud').hidden = false; document.activeElement?.blur(); }
-addEventListener('keydown', e => {
-  if (!mode || e.repeat || enemies.over) return;
-  if (e.key >= '1' && e.key <= '5') { powers.select(e.key - 1); powers.signed = true; }
-  if (e.code === 'Space' && e.target.tagName !== 'BUTTON' && enemies.energy >= 1) { e.preventDefault(); powers.meteors(); }
-});
-$('mute').onclick = () => { $('mute').textContent = sound.toggle() ? 'Remettre le son' : 'Couper le son'; $('mute').blur(); };
-const QUALITIES = [['auto', null], ['légère', 0], ['moyenne', 1], ['belle', 3]]; let quality = 0;
-$('quality').onclick = () => { const [name, level] = QUALITIES[quality = (quality + 1) % QUALITIES.length]; world.auto = level === null; world.setQuality(level ?? 2); $('quality').textContent = `Qualité ${name}`; $('quality').blur(); };
+function enter(chosen) { mode = chosen; spells.lead = chosen === 'camera' ? .13 : 0; $('intro').classList.add('gone'); $('hud').hidden = false; document.activeElement?.blur(); }
+function repair() { if (spells.repair || spells.act.some(a => a) || spells.vortex.live || spells.twister.live) return; ruin.freeze(); spells.repair = true; sound.cast('time'); }
+addEventListener('keydown', e => { if (!mode || e.ctrlKey || e.metaKey) return; keys.add(e.code); if (e.repeat) return; const n = +e.key || +(e.code.match(/^Digit(\d)$/)?.[1] ?? 0); if (n >= 1 && n <= 6) spells.select(n - 1); if (e.code === 'KeyR') repair(); });
+addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
 
-const TIMES = [['Crépuscule', .42], ['Nuit', .06], ['Jour', .9]]; let hour = 0;
-$('hour').onclick = () => { const [name, sky] = TIMES[hour = (hour + 1) % TIMES.length]; world.skyTarget = sky; $('hour').textContent = name; $('hour').blur(); };
+const button = (id, action) => { $(id).onclick = () => { action($(id)); $(id).blur(); }; };
+button('repair', repair); button('mute', b => { b.textContent = sound.toggle() ? 'Remettre le son' : 'Couper le son'; }); button('help', () => { $('gestures').hidden = !$('gestures').hidden; });
+const HOURS = ['Jour', 'Soir', 'Nuit']; button('hour', b => { const h = (world.hour + 1) % 3; world.setHour(h); b.textContent = HOURS[h]; });
+const QUALITIES = [['auto', null], ['légère', 0], ['moyenne', 1], ['belle', 3]]; let quality = 0;
+button('quality', b => { const [name, level] = QUALITIES[quality = (quality + 1) % QUALITIES.length]; world.auto = level === null; world.setQuality(level ?? 2); b.textContent = `Qualité ${name}`; });
 // Chiffres utiles pour comprendre un ralentissement.
-let frames = 0; $('diag').onclick = () => { $('numbers').hidden = !$('numbers').hidden; $('diag').blur(); };
-setInterval(() => { if (!$('numbers').hidden && world) $('numbers').textContent = `${frames} images/s, qualité ${world.quality}/3, ${innerWidth}×${innerHeight}\nmain : ${stats.mode ? `${Math.round(stats.fps)}/s, ${Math.round(stats.delay)} ms, ${stats.engine}` : 'souris'}\n${world.gpu}`; frames = 0; }, 1000);
+button('diag', () => { $('numbers').hidden = !$('numbers').hidden; });
+setInterval(() => { if (!$('numbers').hidden && world) $('numbers').textContent = `${frames} images/s, qualité ${world.quality}/3, ${innerWidth}×${innerHeight}\n${ruin.chunks.size} morceaux en mouvement\nmain : ${stats.mode ? `${Math.round(stats.fps)}/s, ${Math.round(stats.delay)} ms, ${stats.engine}` : 'souris'}\n${world.gpu}`; frames = 0; }, 1000);
 
 $('start-mouse').onclick = () => { sound.start(); poll = startMouse($('world')); enter('mouse'); };
 $('start-camera').onclick = async () => {
@@ -78,4 +82,4 @@ $('start-camera').onclick = async () => {
     enable(true);
   }
 };
-window.valley = { world, hands, stats, powers, enemies, fx }; // pratique pour déboguer dans la console
+window.magie = { world, hands, stats, spells, ruin, fire, fx, step }; // pratique pour déboguer dans la console

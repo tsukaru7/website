@@ -18,7 +18,7 @@ export function readPose(p, current = 'open') {
 }
 
 // Durées à tenir, en ms. Poing et ouverture sont immédiats ; un signe doit être tenu exprès.
-const HOLD = { fist: 40, open: 20, index: 420, three: 420, horns: 420, pinky: 420, victory: 550 };
+const HOLD = { fist: 40, open: 20, index: 260, three: 380, horns: 420, pinky: 420, victory: 420 };
 const QUIET = 700; // après un sort, aucun signe n'est écouté pendant ce délai
 
 export class GestureReader {

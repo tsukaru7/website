@@ -29,12 +29,11 @@ export class Sound {
   select() { this.tone(520, 880, .14, .12, 'triangle'); }
   ready() { this.tone(660, 1320, .3, .1); }
   cast(power) {
-    ({ fire: () => this.noise(2500, 300, .6, .35), ice: () => [1500, 1900, 2500].forEach(f => this.tone(f, f * .8, .5, .07)), storm: () => { this.noise(9000, 90, 1.3, .8); this.tone(120, 30, .8, .5); },
-      wind: () => this.noise(300, 1600, 2.5, .3), hole: () => this.tone(240, 28, 2.2, .45), meteors: () => { this.noise(200, 3000, 2, .4); this.tone(60, 200, 1.5, .4, 'sawtooth'); } })[power]?.();
+    ({ fire: () => { this.noise(2600, 300, .6, .35); this.tone(220, 70, .4, .2); }, gather: () => { this.tone(48, 190, 2.4, .35, 'sawtooth'); this.noise(120, 2400, 2.4, .2); }, hole: () => this.tone(200, 30, 2.6, .45), wind: () => this.noise(260, 1500, 2.6, .35),
+      grab: () => this.tone(140, 420, .35, .2, 'triangle'), throw: () => this.noise(900, 3000, .3, .25), time: () => { this.tone(1400, 200, .9, .15, 'triangle'); this.tone(90, 60, 1.4, .3); }, tick: () => this.tone(1900, 1500, .05, .08, 'square'), draw: () => { this.tone(1200, 2600, .6, .07); this.tone(70, 45, 1, .35); }, cut: () => { this.noise(9000, 1500, .5, .5); [2300, 3450, 4600].forEach(f => this.tone(f, f * .96, 1.5, .08)); } })[power]?.();
   }
+  // Pierres qui tombent. Jamais plus d'une dizaine à la seconde.
+  knock(force, wood) { const t = this.ctx?.currentTime ?? 0; if (t - (this.lastKnock ?? 0) < .07) return; this.lastKnock = t; const v = Math.min(.45, force * .035); if (wood) { this.tone(260 + Math.random() * 120, 90, .12, v, 'triangle'); this.noise(1600, 300, .12, v * .6); } else { this.noise(700 + Math.random() * 500, 60, .28 + force * .02, v); this.tone(95, 38, .25, v); } }
+  big() { this.noise(5000, 35, 3, 1); this.tone(75, 20, 2.4, .9); }
   boom() { this.noise(1400, 50, .9, .6); this.tone(110, 28, .7, .6); }
-  shatter() { [2100, 2900, 3700].forEach(f => this.tone(f * (.9 + Math.random() * .2), f * .6, .3, .05, 'triangle')); }
-  kill(combo) { const scale = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22]; this.tone(330 * 2 ** (scale[Math.min(combo, 10) - 1] / 12), 340 * 2 ** (scale[Math.min(combo, 10) - 1] / 12), .6, .16, 'triangle'); }
-  wave() { this.tone(110, 165, 1.4, .25, 'triangle'); }
-  hit() { this.tone(90, 40, .8, .5, 'sawtooth'); }
 }
