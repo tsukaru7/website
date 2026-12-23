@@ -14,54 +14,73 @@ const v = () => new THREE.Vector3();
 export class Powers {
   constructor(world, fx, enemies, sound) {
     Object.assign(this, { world, fx, enemies, sound });
-    this.index = 0; this.charge = [0, 0]; this.was = ['open', 'open']; this.shots = []; this.fields = []; this.rain = 0; this.casts = 0; this.wheel = null; this.ice = 0; this.locks = [null, null]; this.gauntlets = [0, 1].map(() => new Gauntlet(world));
+    this.index = 0; this.charge = [0, 0]; this.was = ['open', 'open']; this.shots = []; this.fields = []; this.rain = 0; this.casts = 0; this.wheel = null; this.ice = 0; this.locks = [null, null]; this.trail = [[], []]; this.lead = 0; this.buildMarkers(); this.gauntlets = [0, 1].map(() => new Gauntlet(world));
     this.hole = world.add(new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.MeshBasicMaterial({ color: 0 }))); this.hole.visible = false;
     this.shards = Array.from({ length: 24 }, () => {
       const m = world.add(new THREE.Mesh(new THREE.OctahedronGeometry(.2).scale(.6, .6, 3), new THREE.MeshBasicMaterial({ color: new THREE.Color(.55, 1.1, 1.5) }))); m.visible = false; return m;
     });
   }
 
+  // Cercle au sol : montre où le sort va tomber et sa taille. L'arc pointillé part de la main.
+  buildMarkers() {
+    this.markers = [0, 1].map(() => {
+      const own = { uTint: { value: new THREE.Color() }, uCharge: { value: 0 }, uShow: { value: 0 } }, geometry = new THREE.PlaneGeometry(2, 2, 14, 14).rotateX(-Math.PI / 2);
+      const m = new THREE.ShaderMaterial({ uniforms: { ...this.world.u, ...own }, transparent: true, depthTest: false, depthWrite: false, vertexShader: 'attribute vec2 aQ; varying vec2 vQ; void main(){ vQ=aQ; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }',
+        fragmentShader: `uniform vec3 uTint; uniform float uCharge,uShow,uTime; varying vec2 vQ; void main(){ float r=length(vQ),a=atan(vQ.y,vQ.x); float ring=smoothstep(.07,.03,abs(r-.9)); float turn=fract(a/6.2832+.25);
+          float fill=step(turn,uCharge)*smoothstep(.09,.05,abs(r-.74)); float ticks=smoothstep(.5,.6,cos(a*8.+uTime*1.5))*smoothstep(.05,.03,abs(r-.58)); float dot_=smoothstep(.12,.07,r);
+          float k=max(max(ring,fill),max(ticks*.6,dot_)); float dark=smoothstep(1.,.0,r)*.22; gl_FragColor=vec4(mix(vec3(0.),mix(uTint,vec3(1.),.35),k/(k+dark+.001)),max(k,dark)*uShow); }` });
+      geometry.setAttribute('aQ', new THREE.Float32BufferAttribute(Array.from({ length: geometry.attributes.position.count }, (_, i) => [geometry.attributes.position.getX(i), geometry.attributes.position.getZ(i)]).flat(), 2));
+      const mesh = this.world.add(new THREE.Mesh(geometry, m)); mesh.renderOrder = 8; return { mesh, own, show: 0 };
+    });
+  }
+  mark(i, dt, hand, aim) {
+    const m = this.markers[i], power = this.power, on = hand.seen && !this.wheel; m.show += ((on ? 1 : 0) - m.show) * Math.min(1, dt * 12); m.mesh.visible = m.show > .02; m.own.uShow.value = m.show * (this.charge[i] ? 1 : .7); if (!on) return;
+    const size = { fire: 1.6 + this.charge[i] * 2, ice: 2.1, storm: 1.5, wind: 2.6, hole: 2.8 }[power.id] * .8, at = aim.target ? aim.target.pos : aim.point, p = m.mesh.geometry.attributes.position, q = m.mesh.geometry.attributes.aQ;
+    for (let k = 0; k < p.count; k++) { const x = at.x + q.getX(k) * size, z = at.z + q.getY(k) * size; p.setXYZ(k, x, Math.max(height(x, z), WATER_LEVEL) + .12, z); } p.needsUpdate = true;
+    m.own.uTint.value.set(power.css); m.own.uCharge.value = this.charge[i];
+    if (this.charge[i] > .1) { const from = this.palm(hand); for (let k = 1; k < 12; k++) { const t = (k + (this.world.time * 2 % 1)) / 12; if (t < 1) this.fx.spark(from.x + (at.x - from.x) * t, from.y + (at.y - from.y) * t + Math.sin(t * Math.PI) * 1.6, from.z + (at.z - from.z) * t, 0, 0, 0, power.color.map(c => c * .7), .03 + t * .13, .03 + dt); } }
+  }
+
   get power() { return POWERS[this.index]; }
   select(i) { if (i === this.index || !POWERS[i]) return; this.index = i; this.sound.select(); }
 
-  // Vise le squelette le plus proche de la main à l'écran, sinon le décor.
-  aim(hand, i) {
-    let target = null, best = .17; const held = this.locks[i]; const p = v(), aspect = this.world.camera.aspect;
+  // Le point visé est toujours au sol, exactement sous le curseur. Un squelette sous le curseur devient la cible.
+  aim(hand) {
+    const cam = this.world.camera.position, dir = this.world.project(hand.x, hand.y, 1, v()).sub(cam), point = v(); let d = 5;
+    for (; d < 46; d += .25) { point.copy(cam).addScaledVector(dir, d); if (point.y < Math.max(height(point.x, point.z), WATER_LEVEL)) break; }
+    point.y = Math.max(height(point.x, point.z), WATER_LEVEL);
+    let target = null, best = 1; const p = v(), edge = v(), aspect = this.world.camera.aspect;
     for (const s of this.enemies.living) {
-      p.copy(s.pos).project(this.world.camera); if (p.z > 1) continue;
-      // La cible déjà visée est gardée : la visée ne saute pas d'un squelette à l'autre.
-      const d = Math.hypot((p.x / 2 + .5 - hand.x) * Math.min(aspect, 1.6), .5 - p.y / 2 - hand.y) * (s === held ? .6 : 1);
-      if (d < best) { best = d; target = s; }
+      p.copy(s.pos).project(this.world.camera); if (p.z > 1) continue; edge.copy(s.pos).setY(s.pos.y + s.size).project(this.world.camera); const tall = Math.abs(edge.y - p.y) / 2 + .022;
+      const e = Math.hypot((p.x / 2 + .5 - hand.x) * aspect / tall, (.5 - p.y / 2 - hand.y) / (tall * 1.35)); if (e < best) { best = e; target = s; }
     }
-    this.locks[i] = target; if (target) return { target, point: target.pos.clone() };
-    const cam = this.world.camera.position, dir = this.world.project(hand.x, hand.y, 1, v()).sub(cam);
-    for (let d = 6; d < 32; d += .5) {
-      const q = cam.clone().addScaledVector(dir, d), y = Math.max(height(q.x, q.z), WATER_LEVEL);
-      if (q.y < y + .2) { q.y = y + .2; return { point: q }; }
-    }
-    return { point: cam.clone().addScaledVector(dir, 26) };
+    return { target, point };
   }
 
-  shoot(kind, from, point, target, charge, speed) {
-    const shot = { kind, pos: from.clone(), point: point.clone(), target, charge, vel: point.clone().sub(from).normalize().multiplyScalar(speed), speed, age: 0 };
-    if (kind === 'ice') { shot.mesh = this.shards.find(m => !m.visible); if (shot.mesh) shot.mesh.visible = true; }
-    this.shots.push(shot);
+  // Ouvrir la main la fait bouger : le sort part vers le point visé juste avant l'ouverture.
+  remember(i, hand) { const log = this.trail[i], now = this.world.time; log.push({ at: now, ...this.aim(hand) }); while (log.length > 2 && now - log[1].at > this.lead) log.shift(); return log.at(-1); }
+  settled(i) { const shot = this.trail[i][0]; if (shot.target?.alive) return { target: shot.target, point: shot.target.pos.clone() }; return { target: null, point: shot.point.clone() }; }
+
+  // Vol en cloche jusqu'au point visé : rien ne l'arrête en route, il arrive toujours là.
+  shoot(kind, from, point, target, charge, time, lift = 1.6) {
+    const shot = { kind, from: from.clone(), pos: from.clone(), old: from.clone(), point: point.clone(), target, charge, age: 0, time, lift };
+    if (kind === 'ice') { shot.mesh = this.shards.find(m => !m.visible); if (shot.mesh) shot.mesh.visible = true; } this.shots.push(shot);
   }
 
-  palm(hand) { return this.world.project(hand.x, hand.y + .07, 2.8, v()); }
+  palm(hand) { return this.world.project(hand.x, hand.y + .11, 2.8, v()); }
 
   cast(hand, charge, i) {
-    this.casts++; const { target, point } = this.aim(hand, i), from = this.palm(hand), { id, color } = this.power;
-    this.sound.cast(id); this.fx.burst(from, 24, 3, color, .05, .5); this.world.flash(from, color, 6);
-    if (id === 'fire') this.shoot('fire', from, point, target, charge, 24);
-    if (id === 'ice') for (let i = -2; i <= 2; i++) this.shoot('ice', from, point.clone().add(v().set(i * 1.1, Math.abs(i) * .15, 0)), i ? null : target, charge, 32);
+    this.casts++; const { target, point } = this.settled(i), from = this.palm(hand), { id, color } = this.power, time = .22 + from.distanceTo(point) * .012; this.last = point.clone();
+    this.sound.cast(id); this.fx.burst(from, 14, 2.5, color, .035, .35); this.world.flash(from, color, 5);
+    if (id === 'fire') this.shoot('fire', from, point, target, charge, time);
+    if (id === 'ice') for (let k = 0; k < 5; k++) { const a = k * 1.571, d = k ? 1.1 : 0; this.shoot('ice', from, point.clone().add(v().set(Math.cos(a) * d, 0, Math.sin(a) * d)), k ? null : target, charge, time + k * .035, 1); }
     if (id === 'storm') this.strike(point, target, charge);
-    if (id === 'wind') this.fields.push({ kind: 'wind', pos: v().set(point.x * .5, 0, Math.min(point.z, 1) * .5), dir: v().set(point.x * .5, 0, point.z * .5 - 4).normalize(), life: 5, charge });
-    if (id === 'hole') { point.y = Math.max(point.y, height(point.x, point.z) + 2.2); this.fields = this.fields.filter(f => f.kind !== 'hole'); this.fields.push({ kind: 'hole', pos: point, life: 3.6, charge }); }
+    if (id === 'wind') this.fields.push({ kind: 'wind', pos: point.clone(), home: point.clone(), life: 4.5, charge });
+    if (id === 'hole') { this.fields = this.fields.filter(f => f.kind !== 'hole'); this.fields.push({ kind: 'hole', pos: point.clone().setY(Math.max(point.y, height(point.x, point.z) + 1.1)), life: 3.4, charge }); }
   }
 
   strike(point, target, charge) {
-    const color = this.world.sky > .5 ? [1.2, .9, 2.4] : [1.5, 1.6, 2.8], top = v().set(point.x + (Math.random() - .5) * 7, 24, point.z - 3);
+    const color = this.world.sky > .5 ? [1.2, .9, 2.4] : [1.5, 1.6, 2.8], top = v().set(point.x + (Math.random() - .5) * 5, 24, point.z - 2);
     this.fx.bolt(top, point, .13 + charge * .12, color, .45); this.fx.bolt(top, point, .06, color, .3);
     this.fx.burst(point, 60, 9, [1, .9, 2.2], .16, .7, 6); this.world.explode(point, [.9, .8, 2], .5);
     const hit = new Set(); let from = point;
@@ -98,6 +117,7 @@ export class Powers {
     } else if (this.wheel) { if (this.wheel.hand.seen) { this.select(this.wheel.pick); this.opened = true; } this.wheel = null; }
 
     const both = hands.every(h => h.seen && h.gesture === 'fist') && this.enemies.energy >= 1;
+    for (const s of this.enemies.list) s.own.uAim.value = this.locks.includes(s) ? 1 : 0;
     hands.forEach((hand, i) => {
       const gesture = hand.seen ? hand.gesture : 'lost', before = this.was[i];
       if (gesture === 'fist') {
@@ -110,7 +130,7 @@ export class Powers {
         if (gesture === 'open') { if (this.armed) { this.meteors(); this.charge = [0, 0]; } else if (this.charge[i] > .12) this.cast(hand, this.charge[i], i); }
         this.armed = false; this.charge[i] = 0;
       } else if (gesture !== before) { const p = POWERS.findIndex(q => q.sign === gesture); if (p >= 0) { this.select(p); this.signed = true; } }
-      this.was[i] = gesture; if (hand.seen) this.aim(hand, i); else this.locks[i] = null;
+      this.was[i] = gesture; const aim = hand.seen ? this.remember(i, hand) : null; this.locks[i] = aim?.target ?? null; this.mark(i, dt, hand, aim);
       this.gauntlets[i].update(dt, hand, this.power.color, this.charge[i]);
     });
   }
@@ -130,20 +150,18 @@ export class Powers {
     if (this.rain > 0 && (this.rainTimer -= dt) <= 0) {
       this.rain--; this.rainTimer = .14; const prey = this.enemies.living, target = prey.length && Math.random() < .75 ? prey[Math.floor(Math.random() * prey.length)] : null;
       const x = (Math.random() - .5) * 24, z = -5 - Math.random() * 22, point = target ? target.pos.clone() : v().set(x, Math.max(height(x, z), WATER_LEVEL), z);
-      this.shoot('meteor', point.clone().add(v().set(9 + Math.random() * 6, 24, -6)), point, target, 1, 32);
+      this.shoot('meteor', point.clone().add(v().set(9 + Math.random() * 6, 24, -6)), point, target, 1, .8, 0);
     }
     this.shots = this.shots.filter(shot => {
-      shot.age += dt;
-      if (shot.target?.alive) { shot.point.copy(shot.target.pos); shot.vel.lerp(shot.point.clone().sub(shot.pos).normalize().multiplyScalar(shot.speed), Math.min(1, dt * 9)); }
-      const step = shot.speed * dt, arrived = shot.pos.distanceTo(shot.point) < step + .3; shot.pos.addScaledVector(shot.vel, dt);
-      const touched = this.enemies.living.some(s => s.pos.distanceTo(shot.pos) < s.size + .35), ground = shot.pos.y < Math.max(height(shot.pos.x, shot.pos.z), WATER_LEVEL);
+      shot.age += dt; if (shot.target?.alive) shot.point.copy(shot.target.pos);
+      const t = Math.min(1, shot.age / shot.time); shot.old.copy(shot.pos); shot.pos.lerpVectors(shot.from, shot.point, t); shot.pos.y += Math.sin(t * Math.PI) * shot.lift; shot.vel = shot.pos.clone().sub(shot.old).divideScalar(Math.max(dt, .001));
       if (shot.kind === 'ice') { if (shot.mesh) { shot.mesh.position.copy(shot.pos); shot.mesh.lookAt(shot.pos.clone().add(shot.vel)); } this.fx.spark(shot.pos.x, shot.pos.y, shot.pos.z, 0, 0, 0, [.25, .7, 1.1], .12, .35); }
       else {
         const size = shot.kind === 'meteor' ? .75 : .35 + shot.charge * .5;
         this.fx.spark(shot.pos.x, shot.pos.y, shot.pos.z, 0, 0, 0, [2, 1, .35], size * 1.5, .1);
         for (let i = 0; i < 6; i++) { const back = Math.random() * dt; this.fx.spark(shot.pos.x - shot.vel.x * back, shot.pos.y - shot.vel.y * back, shot.pos.z - shot.vel.z * back, (Math.random() - .5) * 2, (Math.random() - .3) * 2, (Math.random() - .5) * 2, [1.5, .4, .06], size * .7, .5); }
       }
-      if (!(arrived || touched || ground || shot.age > 3)) return true;
+      if (t < 1) return true;
       if (shot.mesh) shot.mesh.visible = false; this.impact(shot); return false;
     });
 
@@ -151,7 +169,7 @@ export class Powers {
     this.fields = this.fields.filter(f => {
       f.life -= dt;
       if (f.kind === 'wind') {
-        f.pos.addScaledVector(f.dir, dt * 5); f.pos.x += Math.sin(f.life * 2.5) * dt * 2; f.pos.y = Math.max(height(f.pos.x, f.pos.z), WATER_LEVEL);
+        f.pos.x = f.home.x + Math.sin(f.life * 2.2) * .5 * (1 - f.life / 4.5); f.pos.y = Math.max(height(f.pos.x, f.pos.z), WATER_LEVEL);
         for (let n = 0; n < 26; n++) {
           const h = Math.random() ** .8 * 7, r = .25 + h * .28, a = Math.random() * Math.PI * 2, s = 7;
           this.fx.spark(f.pos.x + Math.cos(a) * r, f.pos.y + h, f.pos.z + Math.sin(a) * r, -Math.sin(a) * s, 1.8, Math.cos(a) * s, [.22, .8, .55], .3 + h * .05, .5);

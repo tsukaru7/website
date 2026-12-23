@@ -18,7 +18,7 @@ const makeHand = () => ({ seen: false, frames: 0, lastSeen: -1e9, x: .5, y: .5, 
 export const hands = [makeHand(), makeHand()];
 export const stats = { mode: '', fps: 0, delay: 0, interval: 33 };
 
-const PALM = [0, 5, 9, 13, 17], REACH_X = 1.45, REACH_Y = 1.6;
+const PALM = [0, 5, 9, 13, 17], REACH_X = 1.45, REACH_Y = .95, TOP = .54; // toute la hauteur utile de la caméra tombe sur le champ de bataille
 // Une perte plus courte que ça (flou, main rapide) passe inaperçue. S'allonge si la machine analyse lentement.
 const grace = () => Math.min(1800, Math.max(380, stats.interval * 3.2));
 
@@ -35,7 +35,7 @@ export async function startCamera(onProgress) {
     try { engine = await workerEngine(base); stats.mode = 'worker'; } catch (error) { console.info('Suivi sur le fil principal :', error); engine = await localEngine(base); stats.mode = 'local'; }
     let last = -1, busy = false, sent = 0, asked = 0;
     engine.onresult = result => {
-      busy = false; const now = performance.now(); stats.delay = now - result.time;
+      busy = false; const now = performance.now(); stats.delay = now - result.time; stats.engine = result.engine ?? 'GPU';
       if (sent) { stats.interval += (Math.min(900, now - sent) - stats.interval) * .25; stats.fps = 1000 / stats.interval; } sent = now;
       receive(result.landmarks, result.worldLandmarks, video.videoWidth / video.videoHeight, now);
     };
@@ -73,7 +73,7 @@ export function receive(found, world, aspect, now) {
     const cx = PALM.reduce((s, k) => s + points[k].x, 0) / 5, cy = PALM.reduce((s, k) => s + points[k].y, 0) / 5;
     const size = Math.max(.02, Math.hypot((points[0].x - points[9].x) * aspect, points[0].y - points[9].y), Math.hypot((points[5].x - points[17].x) * aspect, points[5].y - points[17].y) * 1.25);
     // Zone utile réduite : on atteint les bords de l'écran sans sortir du cadre.
-    return { points, world: world[i], cx, cy, size, x: clamp((.5 - cx) * REACH_X + .5, .02, .98), y: clamp((cy - .55) * REACH_Y + .5, .02, .98) };
+    return { points, world: world[i], cx, cy, size, x: clamp((.5 - cx) * REACH_X + .5, .03, .97), y: clamp((cy - .55) * REACH_Y + .62, TOP, .9) };
   });
   const pairs = [];
   detections.forEach((det, d) => hands.forEach((hand, h) => {
@@ -96,10 +96,10 @@ function absorb(hand, det, aspect, now) {
     // Filtre « One Euro » : très lissé quand la main est calme, presque direct quand elle va vite.
     const dt = clamp((now - raw.at) / 1000, .004, .2), alpha = cutoff => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
     const kv = alpha(5); raw.vx += ((det.x - raw.x) / dt - raw.vx) * kv; raw.vy += ((det.y - raw.y) / dt - raw.vy) * kv;
-    const k = alpha(1.6 + 9 * Math.hypot(raw.vx, raw.vy)); raw.x += (det.x - raw.x) * k; raw.y += (det.y - raw.y) * k; raw.at = now;
+    const k = alpha(1.3 + 11 * Math.hypot(raw.vx, raw.vy)); raw.x += (det.x - raw.x) * k; raw.y += (det.y - raw.y) * k; raw.at = now;
   }
   // Une main doit exister sur 3 images avant d'agir : élimine les fausses détections.
-  if (!hand.seen && hand.frames >= (stats.interval > 90 ? 2 : 3)) { hand.seen = true; hand.x = raw.x; hand.y = raw.y; }
+  if (!hand.seen && hand.frames >= (stats.interval > 90 ? 2 : hand === hands[0] ? 3 : 8)) { hand.seen = true; hand.x = raw.x; hand.y = raw.y; }
   const blend = fresh ? 1 : .6;
   hand.shape.forEach((s, i) => {
     const p = det.points[i]; s.x += (-(p.x - det.cx) * aspect / det.size - s.x) * blend; s.y += ((p.y - det.cy) / det.size - s.y) * blend; s.z += (p.z * aspect / det.size - s.z) * blend * .7;
@@ -113,18 +113,18 @@ export function follow(now, dt) {
   for (const hand of hands) {
     if (now - hand.lastSeen > grace()) { hand.seen = false; hand.progress = 0; continue; }
     if (!hand.seen) continue;
-    const ahead = clamp((now - hand.raw.at + stats.delay * .6) / 1000, 0, .06), k = 1 - Math.exp(-dt * 32);
+    const ahead = clamp((now - hand.raw.at + stats.delay * .5) / 1000, 0, .045), k = 1 - Math.exp(-dt * 32);
     const speed = Math.hypot(hand.raw.vx, hand.raw.vy), lead = speed > .12 && now - hand.lastSeen < 120 ? ahead : 0;
     hand.x += (clamp(hand.raw.x + hand.raw.vx * lead, .01, .99) - hand.x) * k; hand.y += (clamp(hand.raw.y + hand.raw.vy * lead, .01, .99) - hand.y) * k;
   }
 }
 
-// Souris : clic maintenu = poing, clic droit = pincer, E = inventaire.
+// Souris : clic maintenu = poing, E = inventaire.
 export function startMouse(canvas) {
   const hand = hands[0]; let curl = 0;
-  const move = e => { hand.seen = true; hand.x = e.clientX / innerWidth; hand.y = e.clientY / innerHeight; };
+  const move = e => { hand.seen = true; hand.x = e.clientX / innerWidth; hand.y = Math.max(TOP, e.clientY / innerHeight); };
   canvas.addEventListener('pointermove', move);
-  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); move(e); hand.gesture = e.button === 2 ? 'pinch' : 'fist'; });
+  canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); move(e); hand.gesture = 'fist'; });
   for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => { hand.gesture = 'open'; });
   addEventListener('keydown', e => { if (e.key.toLowerCase() === 'e' && !e.repeat) { hand.seen = true; hand.gesture = 'victory'; } });
   addEventListener('keyup', e => { if (e.key.toLowerCase() === 'e' && hand.gesture === 'victory') hand.gesture = 'open'; });

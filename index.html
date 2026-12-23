@@ -12,6 +12,7 @@
 </head>
 <body>
 <canvas id="world"></canvas>
+<div id="vignette"></div><div id="hurt"></div>
 <main id="intro">
   <h1>Le rempart</h1>
   <p>Les morts sortent du château. Entre eux et le village, il n'y a que toi et tes mains.</p>
@@ -24,7 +25,8 @@
 </main>
 <div id="hud" hidden>
   <div id="stats"><div id="score">0</div><div id="combo"></div><div id="best"></div></div>
-  <div id="right"><div class="label">Rempart</div><div id="health" class="gauge"><i></i></div><div id="energy-label" class="label">Météores</div><div id="energy" class="gauge"><i></i></div><button id="mute">Couper le son</button><button id="quality">Qualité auto</button></div>
+  <div id="right"><div class="label">Rempart</div><div id="health" class="gauge"><i></i></div><div id="energy-label" class="label">Météores</div><div id="energy" class="gauge"><i></i></div></div>
+  <div id="tools"><button id="mute">Couper le son</button><button id="hour">Crépuscule</button><button id="quality">Qualité auto</button><button id="diag">Infos</button><pre id="numbers" hidden></pre></div>
   <div id="boss" hidden><span>Le Roi des morts</span><div class="gauge"><i></i></div></div>
   <div id="banner" role="status"></div>
   <div id="wheel" aria-hidden="true"></div>

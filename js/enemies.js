@@ -33,18 +33,14 @@ export class Enemies {
   }
 
   build(name, type) {
-    const { world } = this, root = clone(this.template(type.model ?? name)), own = { uHit: { value: 0 }, uFrozen: { value: 0 }, uGone: { value: 0 } };
+    const { world } = this, root = clone(this.template(type.model ?? name)), own = { uHit: { value: 0 }, uFrozen: { value: 0 }, uGone: { value: 0 }, uAim: { value: 0 } };
     const skin = map => world.enchant(new THREE.MeshLambertMaterial({ map }), { key: 'mort', own,
       color: 'if(noise2(vWorld.xy*7.+vWorld.z*5.)<uGone*1.05) discard; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.45,.8,1.)*(.5+dot(diffuseColor.rgb,vec3(.4))),uFrozen*.8);',
-      glow: `outgoingLight+=uHit*vec3(.9,.45,.25)+smoothstep(.18,0.,abs(noise2(vWorld.xy*7.+vWorld.z*5.)-uGone*1.05))*step(.01,uGone)*vec3(1.6,.5,.12);${name === 'king' ? 'outgoingLight+=vec3(.03,.1,.07);' : ''}` });
+      glow: `outgoingLight+=uAim*pow(1.-abs(dot(normalize(vNormal),vec3(0.,0.,1.))),2.)*vec3(1.6,1.1,.5)+uHit*vec3(.9,.45,.25)+smoothstep(.18,0.,abs(noise2(vWorld.xy*7.+vWorld.z*5.)-uGone*1.05))*step(.01,uGone)*vec3(1.6,.5,.12);${name === 'king' ? 'outgoingLight+=pow(1.-abs(normalize(vNormal).z),3.)*vec3(.1,.7,.45);' : ''}` });
     for (const [slot, prop] of [['handslotr', type.right], ['handslotl', type.left]]) if (prop) { const w = this.world.assets.props[prop].clone(); w.position.set(0, 0, 0); root.getObjectByName(slot)?.add(w); }
     const eyes = new THREE.MeshBasicMaterial({ color: name === 'king' ? new THREE.Color(.3, 2.6, 1.5) : name === 'mage' ? new THREE.Color(1.6, .5, 2.6) : new THREE.Color(2.8, .7, .15) }); let body;
-    root.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.material = /Eyes/.test(o.name) || o.material.name === 'Glow' ? eyes : (body ??= skin(o.material.map)); o.castShadow = o.material !== eyes; });
-    if (name === 'king') { // Couronne d'or
-      const gold = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .62, .12) }), crown = new THREE.Group(); crown.add(new THREE.Mesh(new THREE.CylinderGeometry(.42, .38, .16, 16, 1, true), gold));
-      gold.side = THREE.DoubleSide; for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2, spike = new THREE.Mesh(new THREE.ConeGeometry(.07, .24, 4), gold); spike.position.set(Math.cos(a) * .41, .18, Math.sin(a) * .41); crown.add(spike); }
-      crown.position.y = .92; root.getObjectByName('head')?.add(crown);
-    }
+    root.traverse(o => { if (!o.isMesh) return; o.frustumCulled = false; o.material = /Eyes/.test(o.name) || o.material.name === 'Glow' ? eyes : (body ??= skin(o.material.map)); o.castShadow = false; });
+    const shade = new THREE.Mesh(this.disc ??= new THREE.CircleGeometry(.75, 20).rotateX(-Math.PI / 2).translate(0, .06, 0), this.shadeMaterial ??= new THREE.MeshBasicMaterial({ color: 0x05060a, transparent: true, opacity: .5, depthWrite: false })); root.add(shade);
     root.scale.setScalar(type.scale); this.world.scene.add(root); const mixer = new THREE.AnimationMixer(root), actions = {};
     for (const clip of this.world.assets.clips) actions[clip.name] = mixer.clipAction(clip);
     return { name, type, root, own, mixer, actions, boss: name === 'king', scale: type.scale, size: .75 * type.scale, pos: new THREE.Vector3(), push: new THREE.Vector3() };

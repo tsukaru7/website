@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // La main du joueur : un gantelet d'armure qui reprend les 21 points suivis.
 const BONES = [[1, 2], [2, 3], [3, 4], [5, 6], [6, 7], [7, 8], [9, 10], [10, 11], [11, 12], [13, 14], [14, 15], [15, 16], [17, 18], [18, 19], [19, 20], [0, 1]];
-const PALM = [[0, 1, 5], [0, 5, 9], [0, 9, 13], [0, 13, 17]], SIZE = .27, DEPTH = 3, DROP = .125;
+const PALM = [[0, 1, 5], [0, 5, 9], [0, 9, 13], [0, 13, 17]], SIZE = .23, DEPTH = 3, DROP = .15;
 const up = new THREE.Vector3(0, 1, 0);
 
 export class Gauntlet {

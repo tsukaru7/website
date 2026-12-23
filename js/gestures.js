@@ -9,18 +9,16 @@ export function extensions(p) {
 }
 
 export function readPose(p, current = 'open') {
-  const e = extensions(p), mean = e.reduce((a, b) => a + b) / 4, up = e.filter(v => v > .6).length, down = e.filter(v => v < .2).length;
-  if (down === 4) return 'fist';
+  const e = extensions(p), mean = e.reduce((a, b) => a + b) / 4, up = e.filter(v => v > .6).length;
+  if (mean < .2 && Math.max(...e) < .5) return 'fist';
   // Un signe doit être franc : au moindre doute, il est ignoré.
   if (e.every(v => v > .72 || v < .15)) { const sign = SIGNS[e.map(v => (v > .72 ? 1 : 0)).join('')]; if (sign) return sign; }
-  const pinch = len(sub(p[4], p[8])) / len(sub(p[0], p[9]));
-  if (pinch < (current === 'pinch' ? .4 : .2) && e[0] < .9 && e[1] > .3 && e[2] > .3) return 'pinch';
-  if (up >= 3 || (up >= 2 && mean > .55)) return 'open';
-  return current === 'fist' && mean < .35 ? 'fist' : 'unsure';
+  if (up >= 3 || mean > .5) return 'open';
+  return current === 'fist' && mean < .4 ? 'fist' : 'unsure';
 }
 
 // Durées à tenir, en ms. Poing et ouverture sont immédiats ; un signe doit être tenu exprès.
-const HOLD = { fist: 45, open: 25, pinch: 450, index: 420, three: 420, horns: 420, pinky: 420, victory: 550 };
+const HOLD = { fist: 40, open: 20, index: 420, three: 420, horns: 420, pinky: 420, victory: 550 };
 const QUIET = 700; // après un sort, aucun signe n'est écouté pendant ce délai
 
 export class GestureReader {

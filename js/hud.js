@@ -1,4 +1,3 @@
-import { Vector3 } from 'three';
 import { POWERS } from './powers.js';
 
 const PATHS = {
@@ -12,7 +11,7 @@ const icon = id => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS
 
 export class Hud {
   constructor(powers, enemies) {
-    this.powers = powers; this.enemies = enemies; this.cache = {}; this.point = new Vector3();
+    this.powers = powers; this.enemies = enemies; this.cache = {};
     this.reticles = [0, 1].map(() => { const el = document.createElement('div'); el.className = 'reticle'; el.innerHTML = '<i></i><span></span>'; document.getElementById('hud').append(el); return el; });
     this.root = document.getElementById('hud'); this.wheel = document.getElementById('wheel'); this.banner = document.getElementById('banner');
     this.bar = document.getElementById('bar');
@@ -33,14 +32,12 @@ export class Hud {
     const king = enemies.list.find(s => s.boss), life = king?.alive ? Math.ceil(king.hp / king.maxHp * 100) : 0; if (this.cache.life !== life) { this.cache.life = life; const el = document.getElementById('boss'); el.hidden = !life; el.querySelector('div').style.setProperty('--e', `${life}%`); }
     const w = powers.wheel; this.wheel.classList.toggle('on', !!w);
     if (w) { this.wheel.style.left = `${w.x * 100}%`; this.wheel.style.top = `${w.y * 100}%`; [...this.wheel.children].forEach((d, i) => d.classList.toggle('on', i === w.pick)); }
-    hands.forEach((hand, i) => this.aim(this.reticles[i], hand, powers.locks[i], powers.charge[i], !!w));
+    hands.forEach((hand, i) => this.aim(this.reticles[i], hand, !!w || powers.charge[i] > 0));
   }
-  // Viseur : suit la main, s'accroche à la cible, se remplit pendant la charge ou un signe tenu.
-  aim(el, hand, lock, charge, hidden) {
-    el.classList.toggle('on', hand.seen && !hidden); if (!hand.seen) return; let { x, y } = hand;
-    if (lock) { const p = this.point.copy(lock.pos).project(this.powers.world.camera); x = p.x / 2 + .5; y = .5 - p.y / 2; }
-    el.style.transform = `translate(${x * innerWidth}px,${y * innerHeight}px)`; el.classList.toggle('lock', !!lock); el.classList.toggle('sign', hand.progress > .15 && !charge);
-    el.style.setProperty('--p', `${Math.round((charge || hand.progress) * 100)}%`); el.style.setProperty('--c', POWERS[this.powers.index].css);
-    const label = hand.progress > .15 && !charge ? hand.sign === 'victory' ? 'Inventaire' : hand.sign === 'pinch' ? 'Soleil' : POWERS.find(p => p.sign === hand.sign)?.name ?? '' : ''; if (el.dataset.label !== label) { el.dataset.label = label; el.lastChild.textContent = label; }
+  // Anneau et nom affichés près de la main quand un signe est en train d'être tenu.
+  aim(el, hand, hidden) {
+    const on = hand.seen && !hidden && hand.progress > .2; el.classList.toggle('on', on); if (!on) return;
+    el.style.transform = `translate(${hand.x * innerWidth}px,${(hand.y + .09) * innerHeight}px)`; const power = POWERS.find(p => p.sign === hand.sign);
+    el.style.setProperty('--p', `${Math.round(hand.progress * 100)}%`); el.style.setProperty('--c', power?.css ?? '#f4ead6'); const label = power?.name ?? 'Inventaire'; if (el.lastChild.textContent !== label) el.lastChild.textContent = label;
   }
 }

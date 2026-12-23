@@ -7,7 +7,7 @@ Un jeu médiéval en 3D qui se joue avec les mains, devant une webcam. Les morts
 
 | Geste | Effet | Au clavier et à la souris |
 | --- | --- | --- |
-| Poing, puis main grande ouverte | Charger, puis lancer le sort | Maintenir le clic, relâcher |
+| Poing, puis main grande ouverte | Charger, puis lancer sur le cercle au sol | Maintenir le clic, relâcher |
 | Index et majeur levés, tenus | Ouvrir l'inventaire, bouger pour choisir, ouvrir la main | Maintenir E |
 | Index levé, tenu | Feu | 1 |
 | Trois doigts levés, tenus | Glace | 2 |
@@ -15,7 +15,6 @@ Un jeu médiéval en 3D qui se joue avec les mains, devant une webcam. Les morts
 | Petit doigt levé, tenu | Tornade | 4 |
 | Par l'inventaire | Trou noir | 5 |
 | Deux poings, puis mains ouvertes | Météores, jauge pleine | Espace |
-| Pincer, tenir et glisser | Changer l'heure du jour | Clic droit et glisser |
 
 L'image de la caméra est analysée dans le navigateur. Elle n'est ni affichée, ni enregistrée, ni envoyée.
 

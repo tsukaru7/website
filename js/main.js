@@ -27,32 +27,31 @@ try {
 
 // Chaque leçon s'arrête quand le geste est réussi ; les vagues commencent ensuite.
 const LESSONS = [
-  { camera: 'Ferme le poing pour charger ton sort', mouse: 'Maintiens le clic pour charger ton sort', done: () => powers.charge.some(c => c > .6) },
-  { camera: 'Vise le squelette et ouvre grand la main', mouse: 'Vise le squelette et relâche', done: () => powers.casts > 0 },
-  { camera: 'Tiens ✌️ un court instant pour ouvrir l\'inventaire, va vers un sort, puis ouvre la main', mouse: 'Maintiens E, bouge vers un sort, puis relâche', done: () => powers.opened },
-  { camera: 'Raccourcis à tenir : ☝️ feu, 3 doigts glace, 🤘 foudre, petit doigt tornade', mouse: 'Raccourcis : les touches 1 à 5', done: () => powers.signed },
+  { camera: 'Le cercle au sol suit ta main. Ferme le poing pour charger', mouse: 'Le cercle au sol suit la souris. Maintiens le clic pour charger', done: () => powers.charge.some(c => c > .6) },
+  { camera: 'Garde le cercle sur le squelette et ouvre grand la main', mouse: 'Garde le cercle sur le squelette et relâche', done: () => powers.casts > 0 },
 ];
-let lesson = 0, shown = 0, ultimateHint = 0, overTime = 0;
+let lesson = 0, shown = 0, ultimateHint = 0, extraHint = 0, overTime = 0;
 
 function teach(dt) {
   const hint = $('hint'), seen = hands.some(h => h.seen); let text = '';
   if (lesson < LESSONS.length) {
     if (lesson < 2 && !enemies.list.some(s => s.state !== 'off')) enemies.spawn('minion', true);
     if (mode === 'camera' && !seen) text = 'Montre ta main ouverte à la caméra'; else { text = LESSONS[lesson][mode]; shown += dt; }
-    if (LESSONS[lesson].done() || shown > 22) { lesson++; shown = 0; powers.signed = false; if (lesson === LESSONS.length) enemies.begin(); }
+    if (LESSONS[lesson].done() || shown > 22) { lesson++; shown = 0; if (lesson === LESSONS.length) enemies.begin(); }
   } else if (mode === 'camera' && !seen) text = 'Je ne vois plus ta main';
+  else if (enemies.wave === 1 && !powers.opened && !powers.signed && extraHint < 9) { extraHint += dt; text = mode === 'camera' ? 'Pour changer de sort, tiens ✌️ puis va vers celui que tu veux' : 'Pour changer de sort, maintiens E ou appuie sur 1 à 5'; }
   else if (enemies.energy >= 1 && !powers.ultimates && ultimateHint < 12) { ultimateHint += dt; text = mode === 'camera' ? 'Jauge pleine : charge les deux poings, puis ouvre les mains' : 'Jauge pleine : appuie sur Espace'; }
   if (text && hint.textContent !== text) hint.textContent = text; hint.classList.toggle('on', !!text && !powers.wheel && !enemies.over);
 }
 
 function frame(now) {
-  requestAnimationFrame(frame); const dt = Math.min((now - last) / 1000, .25); last = now;
+  requestAnimationFrame(frame); const dt = Math.min((now - last) / 1000, .25); last = now; frames++;
   poll(now, dt); world.update(dt, hands); if (!mode) return;
   teach(dt); hud.update(hands);
   if (enemies.over && (overTime += dt) > 2 && hands.some(h => h.seen && h.gesture === 'fist')) { $('over').hidden = true; enemies.reset(); powers.charge = [0, 0]; powers.was = ['open', 'open']; enemies.begin(); }
 }
 
-function enter(chosen) { mode = chosen; $('intro').classList.add('gone'); $('hud').hidden = false; document.activeElement?.blur(); }
+function enter(chosen) { mode = chosen; powers.lead = chosen === 'camera' ? .13 : 0; $('intro').classList.add('gone'); $('hud').hidden = false; document.activeElement?.blur(); }
 addEventListener('keydown', e => {
   if (!mode || e.repeat || enemies.over) return;
   if (e.key >= '1' && e.key <= '5') { powers.select(e.key - 1); powers.signed = true; }
@@ -61,6 +60,12 @@ addEventListener('keydown', e => {
 $('mute').onclick = () => { $('mute').textContent = sound.toggle() ? 'Remettre le son' : 'Couper le son'; $('mute').blur(); };
 const QUALITIES = [['auto', null], ['légère', 0], ['moyenne', 1], ['belle', 3]]; let quality = 0;
 $('quality').onclick = () => { const [name, level] = QUALITIES[quality = (quality + 1) % QUALITIES.length]; world.auto = level === null; world.setQuality(level ?? 2); $('quality').textContent = `Qualité ${name}`; $('quality').blur(); };
+
+const TIMES = [['Crépuscule', .42], ['Nuit', .06], ['Jour', .9]]; let hour = 0;
+$('hour').onclick = () => { const [name, sky] = TIMES[hour = (hour + 1) % TIMES.length]; world.skyTarget = sky; $('hour').textContent = name; $('hour').blur(); };
+// Chiffres utiles pour comprendre un ralentissement.
+let frames = 0; $('diag').onclick = () => { $('numbers').hidden = !$('numbers').hidden; $('diag').blur(); };
+setInterval(() => { if (!$('numbers').hidden && world) $('numbers').textContent = `${frames} images/s, qualité ${world.quality}/3, ${innerWidth}×${innerHeight}\nmain : ${stats.mode ? `${Math.round(stats.fps)}/s, ${Math.round(stats.delay)} ms, ${stats.engine}` : 'souris'}\n${world.gpu}`; frames = 0; }, 1000);
 
 $('start-mouse').onclick = () => { sound.start(); poll = startMouse($('world')); enter('mouse'); };
 $('start-camera').onclick = async () => {
